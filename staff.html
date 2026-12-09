@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เครป ณ ตุ๊ก · คนขาย</title>
+<style>
+  :root { --cream:#FBF3E4; --brown:#C98A4B; --char:#2B2B2B; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; padding:0; }
+  body { background:var(--cream); color:var(--char); font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif; font-size:17px; -webkit-text-size-adjust:100%; }
+  [hidden] { display:none !important; }
+  header { background:var(--brown); padding:8px 12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; flex:1; min-width:120px; }
+  .btn { min-height:48px; padding:8px 14px; border-radius:12px; border:2px solid var(--char); background:#fff; color:var(--char); font-size:16px; font-weight:700; cursor:pointer; }
+  .btn.pri { background:var(--char); color:var(--cream); }
+  .btn.ok { background:#2e7d32; border-color:#2e7d32; color:#fff; }
+  .btn.warn { border-color:#b3261e; color:#b3261e; }
+  .btn.sm { min-height:48px; font-size:15px; padding:6px 10px; }
+  .btn:disabled { opacity:.45; }
+  #bars > div { padding:10px 14px; font-size:16px; font-weight:700; display:flex; gap:10px; align-items:center; justify-content:space-between; }
+  #offline-bar { background:#fff3cd; color:#664d03; }
+  #away-bar { background:#d1e7dd; color:#0f5132; }
+  #mute-bar { background:#ffe066; color:#5c4400; cursor:pointer; }
+  main { max-width:1100px; margin:0 auto; padding:10px 10px 60px; }
+  #tabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; }
+  #tabs button { flex:1; min-height:52px; min-width:68px; border-radius:12px; border:2px solid var(--char); background:#fff; font-size:16px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  #tabs button.on { background:var(--char); color:var(--cream); }
+  .cnt { display:inline-block; min-width:24px; padding:0 6px; border-radius:12px; background:#b3261e; color:#fff; font-size:14px; }
+  .cnt.z { background:#999; }
+  #cols { display:block; }
+  @media (min-width:900px) { #cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; } }
+  .ord { background:#fff; border:2px solid #e6d6bb; border-radius:14px; padding:12px; margin-bottom:10px; }
+  .ord .head { font-size:19px; font-weight:800; }
+  .ord .lines { font-size:17px; line-height:1.5; margin:8px 0; }
+  .ord .btns { display:flex; gap:8px; flex-wrap:wrap; }
+  .ord .btns .btn { flex:1; min-width:96px; }
+  .ord.flash { animation:flash .6s ease-in-out 5; border-color:#d32f2f; }
+  @keyframes flash { 0%,100% { box-shadow:0 0 0 0 rgba(211,47,47,0); } 50% { box-shadow:0 0 0 6px rgba(211,47,47,.55); } }
+  .tag { display:inline-block; padding:2px 8px; border-radius:8px; font-size:14px; font-weight:700; margin-left:4px; }
+  .tag.ok { background:#c8e6c9; color:#1b5e20; }
+  .tag.no { background:#ffe0b2; color:#8a4b00; }
+  .chan { display:inline-block; padding:2px 8px; border-radius:8px; font-size:14px; background:var(--char); color:var(--cream); margin-left:4px; }
+  .newbadge { display:inline-block; padding:2px 8px; border-radius:8px; font-size:14px; background:#d32f2f; color:#fff; margin-left:4px; }
+  .hist { background:#fff; border:1px solid #e6d6bb; border-radius:10px; padding:8px 10px; margin-bottom:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:16px; }
+  .hist .tx { flex:1; min-width:180px; }
+  .empty { text-align:center; color:#7a6a55; padding:24px 8px; }
+  .mrow { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid #e6d6bb; border-radius:10px; padding:6px 10px; margin-bottom:6px; min-height:56px; }
+  .mrow .nm { flex:1; }
+  .tgl { min-height:48px; min-width:92px; border-radius:10px; border:2px solid var(--char); font-weight:700; font-size:16px; cursor:pointer; }
+  .tgl.on { background:#2e7d32; border-color:#2e7d32; color:#fff; }
+  .tgl.off { background:#b3261e; border-color:#b3261e; color:#fff; }
+  h2 { font-size:18px; margin:14px 0 6px; }
+  .stat { display:flex; justify-content:space-between; background:#fff; border:1px solid #e6d6bb; border-radius:10px; padding:8px 12px; margin-bottom:6px; font-size:18px; }
+  .stat b { font-size:20px; }
+  ul.sl { margin:0 0 8px; padding:0 0 0 20px; }
+  #pin-screen { max-width:340px; margin:20px auto; padding:0 14px; text-align:center; }
+  #pin-disp { min-height:52px; font-size:34px; letter-spacing:6px; background:#fff; border:2px solid #e6d6bb; border-radius:12px; padding:6px; margin-bottom:10px; }
+  #keys { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  #keys button { min-height:64px; font-size:26px; font-weight:700; border-radius:12px; border:2px solid var(--char); background:#fff; cursor:pointer; }
+  #keys button.go { background:var(--char); color:var(--cream); font-size:20px; }
+  #pin-msg { color:#8c1d18; font-weight:700; min-height:26px; margin:8px 0; }
+  #confirm { position:fixed; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; z-index:50; }
+  #confirm .box { background:#fff; border-radius:14px; padding:18px; width:min(92vw,380px); text-align:center; }
+  #confirm .box p { font-size:19px; font-weight:700; }
+  #confirm .box .btn { width:100%; margin-top:8px; }
+  #toast { position:fixed; left:10px; right:10px; bottom:12px; background:var(--char); color:var(--cream); padding:12px; border-radius:12px; text-align:center; z-index:60; font-weight:700; }
+  .bigq { font-size:64px; font-weight:800; text-align:center; margin:10px 0; }
+  .card { background:#fff; border:1px solid #e6d6bb; border-radius:14px; padding:14px; margin-bottom:10px; text-align:center; }
+  input[type=date] { min-height:48px; font-size:18px; padding:4px 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>เครป ณ ตุ๊ก · คนขาย</h1>
+  <button type="button" class="btn pri" id="btn-order" hidden>+ สั่งหน้าร้าน</button>
+  <button type="button" class="btn sm" id="btn-logout" hidden>ออกจากระบบ</button>
+</header>
+<div id="bars">
+  <div id="offline-bar" hidden></div>
+  <div id="away-bar" hidden><span id="away-text"></span><button type="button" class="btn sm" id="away-close">ปิด</button></div>
+  <div id="mute-bar" hidden>🔇 แตะที่ใดก็ได้เพื่อเปิดเสียง</div>
+</div>
+
+<section id="pin-screen">
+  <h2>ใส่ PIN ร้าน</h2>
+  <div id="pin-disp" aria-live="polite"></div>
+  <div id="pin-msg" role="alert"></div>
+  <div id="keys">
+    <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+    <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+    <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+    <button type="button" id="pin-del">⌫</button><button type="button" data-k="0">0</button><button type="button" class="go" id="pin-go">เข้า</button>
+  </div>
+</section>
+
+<main id="main" hidden>
+  <nav id="tabs">
+    <button type="button" data-tab="new" id="tab-new">ใหม่ <span class="cnt z" id="cnt-new">0</span></button>
+    <button type="button" data-tab="ready" id="tab-ready">รอรับ <span class="cnt z" id="cnt-ready">0</span></button>
+    <button type="button" data-tab="hist" id="tab-hist">ประวัติ</button>
+    <button type="button" data-tab="menu" id="tab-menu">เมนู</button>
+    <button type="button" data-tab="sum" id="tab-sum">สรุป</button>
+  </nav>
+  <div id="cols"><div id="p-new"></div><div id="p-ready"></div></div>
+  <div id="p-hist" hidden></div>
+  <div id="p-menu" hidden></div>
+  <div id="p-sum" hidden></div>
+</main>
+
+<section id="order-screen" hidden>
+  <main>
+    <button type="button" class="btn" id="order-back">← กลับหน้าออเดอร์</button>
+    <div id="order-form"><div id="ui"></div></div>
+    <div id="order-done" hidden>
+      <div class="card"><div>ออเดอร์สำเร็จ</div><div class="bigq" id="od-queue"></div><div id="od-total"></div><div id="od-paid"></div></div>
+      <button type="button" class="btn pri" id="od-back" style="width:100%">กลับหน้าออเดอร์</button>
+    </div>
+  </main>
+</section>
+
+<div id="confirm" hidden><div class="box"><p id="cf-msg"></p><button type="button" class="btn pri" id="cf-yes">ยืนยัน</button><button type="button" class="btn" id="cf-no">ไม่ใช่</button></div></div>
+<div id="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="order-ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  // ตัวเร่งเวลาสำหรับเทสต์เท่านั้น: อ่านจาก global ที่เทสต์ฉีดผ่าน CDP (ไม่อ่านจาก URL) — production = 1
+  var SPEED = (typeof window.__crepeSpeed === 'number' && window.__crepeSpeed > 0) ? window.__crepeSpeed : 1;
+  var API = window.CREPE_API || '';
+  var escHtml = OrderUI.escHtml;
+  function $(id) { return document.getElementById(id); }
+  function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  function jparse(s, d) { try { var v = JSON.parse(s); return v === null || v === undefined ? d : v; } catch (e) { return d; } }
+
+  var pin = lsGet('crepe_pin');
+  var srv = null;               // ข้อมูลล่าสุดจาก server {rev,date,orders,menu}
+  var rules = null;
+  var queue = jparse(lsGet('crepe_staff_queue'), []);
+  var known = {}, knownInit = false;
+  var flashUntil = {}, fresh = {}, awayIds = [], returning = false;
+  var prevMap = {};
+  var offline = false, busy = false, again = false, waiters = [], syncT = null;
+  var tab = 'new', sumDate = null, sumData = null, sumMsg = '';
+  var ac = null, wl = null, toastT = null;
+  var staffDevice = lsGet('crepe_staff_device');
+  if (!staffDevice) { staffDevice = 'staff-' + OrderUI.newId(); lsSet('crepe_staff_device', staffDevice); }
+
+  function api(action, body, ms) {
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var to = ctl ? setTimeout(function () { ctl.abort(); }, ms || 15000) : null;
+    var payload = {}; for (var k in body) payload[k] = body[k]; payload.action = action;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { if (to) clearTimeout(to); if (!r.ok) throw new Error('http'); return r.json(); },
+            function (e) { if (to) clearTimeout(to); throw e; })
+      .then(function (res) {
+        // server ตอบโทเคนร้านกลับมา = เปลี่ยนจาก PIN ดิบเป็นโทเคน (กัน PIN ถูกล็อกทั้งระบบแล้วคนขายหลุด)
+        if (res && typeof res.token === 'string' && res.token && pin && res.token !== pin) { pin = res.token; lsSet('crepe_pin', pin); }
+        return res;
+      });
+  }
+
+  function saveQ() { lsSet('crepe_staff_queue', JSON.stringify(queue)); }
+  function saveCache() {
+    if (srv) lsSet('crepe_staff_cache', JSON.stringify({ rev: srv.rev, date: srv.date, orders: srv.orders, menu: srv.menu, rules: rules }));
+  }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 4000);
+  }
+
+  // ---------- เสียง / สั่น / wakeLock ----------
+  function ensureAudio() {
+    try {
+      if (!ac) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) ac = new AC(); }
+      if (ac && ac.resume) { var p = ac.resume(); if (p && p.then) p.then(updateMute, updateMute); }
+    } catch (e) { /* ignore */ }
+    updateMute();
+  }
+  function audioOk() { return !!ac && ac.state === 'running'; }
+  function updateMute() { $('mute-bar').hidden = !(pin && !$('main').hidden && !audioOk()); }
+  function beep() {
+    window.__beeps = (window.__beeps || 0) + 1;
+    if (!audioOk()) return;
+    try {
+      [0, 0.45].forEach(function (off) {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.value = 880; g.gain.value = 0.25;
+        o.connect(g); g.connect(ac.destination);
+        o.start(ac.currentTime + off); o.stop(ac.currentTime + off + 0.3);
+      });
+    } catch (e) { /* ignore */ }
+  }
+  function acquireWake() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        navigator.wakeLock.request('screen').then(function (l) { wl = l; }, function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+  }
+  // ใช้ click/keydown (หลังปล่อยนิ้ว) ไม่ใช้ pointerdown: แถบ 🔇 หายตอนกดลง จะดันเลย์เอาต์ทำให้การแตะนั้นพลาด
+  ['click', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (pin && !audioOk()) ensureAudio(); }, true);
+  });
+
+  // ---------- ข้อมูลที่แสดง = ข้อมูล server + คำสั่งที่ยังไม่ส่ง ----------
+  function localApply(o, op) {
+    var S = o.status;
+    if (op === 'paid') { if (S !== 'ยกเลิก') o.paid = true; }
+    else if (op === 'unpaid') { if (S !== 'ยกเลิก') o.paid = false; }
+    else if (op === 'done') { if (S === 'ใหม่') o.status = 'เสร็จ'; }
+    else if (op === 'pickup') { if (S === 'ใหม่' || S === 'เสร็จ') o.status = 'รับแล้ว'; }
+    else if (op === 'cancel') { if (S !== 'ยกเลิก') { prevMap[o.orderId] = S; o.status = 'ยกเลิก'; } }
+    else if (op === 'restore') { if (S === 'ยกเลิก') o.status = prevMap[o.orderId] || 'ใหม่'; }
+  }
+  function view() {
+    if (!srv) return null;
+    var orders = srv.orders.map(function (o) { var c = {}; for (var k in o) c[k] = o[k]; return c; });
+    var menu = JSON.parse(JSON.stringify(srv.menu || {}));
+    queue.forEach(function (c) {
+      if (c.k === 'act') {
+        for (var i = 0; i < orders.length; i++) if (orders[i].orderId === c.orderId) localApply(orders[i], c.op);
+      } else if (c.k === 'avail') {
+        Object.keys(menu).forEach(function (cat) { menu[cat].forEach(function (it) { if (it.id === c.id) it.available = c.available; }); });
+      }
+    });
+    orders.sort(function (a, b) { return a.queue - b.queue; });
+    return { date: srv.date, orders: orders, menu: menu };
+  }
+
+  // ---------- วาดหน้าจอ ----------
+  function itemLines(o) {
+    return (o.items || []).map(function (it, i) {
+      var ss = Array.isArray(it.s) ? it.s : [];
+      return (i + 1) + ') ' + escHtml(it.b.name) + ' · ' + ((it.f || []).map(function (f) { return escHtml(f.name); }).join('+') || 'ไม่ใส่ท็อปปิ้ง') +
+        ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
+    }).join('<br>');
+  }
+  function headText(o) {
+    return 'คิว ' + escHtml(o.queue) + (o.nickname ? ' · ' + escHtml(o.nickname) : '') + ' · ' + (o.items || []).length + ' ชิ้น · ' + escHtml(o.total) + '฿';
+  }
+  function tags(o) {
+    return '<span class="tag ' + (o.paid ? 'ok' : 'no') + '">' + (o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย') + '</span>' +
+      (o.channel && o.channel !== 'มือถือ' ? '<span class="chan">' + escHtml(o.channel) + '</span>' : '') +
+      (fresh[o.orderId] && o.status === 'ใหม่' ? '<span class="newbadge">ใหม่!</span>' : '');
+  }
+  function paidBtn(o) {
+    return o.paid
+      ? '<button type="button" class="btn" data-act="unpaid" data-oid="' + escHtml(o.orderId) + '">ยกเลิกการจ่าย</button>'
+      : '<button type="button" class="btn ok" data-act="paid" data-oid="' + escHtml(o.orderId) + '">💰 จ่ายแล้ว</button>';
+  }
+  function btn(o, act, label, cls) {
+    return '<button type="button" class="btn ' + (cls || '') + '" data-act="' + act + '" data-oid="' + escHtml(o.orderId) + '">' + label + '</button>';
+  }
+  function card(o) {
+    var now = Date.now();
+    var fl = flashUntil[o.orderId] && flashUntil[o.orderId] > now;
+    var b = paidBtn(o);
+    if (o.status === 'ใหม่') b += btn(o, 'done', '✓ เสร็จ', 'pri');
+    else b += btn(o, 'pickup', 'รับแล้ว', 'pri');
+    b += btn(o, 'cancel', 'ยกเลิก', 'warn');
+    return '<div class="ord' + (fl ? ' flash' : '') + '" data-oid="' + escHtml(o.orderId) + '"><div class="head">' + headText(o) + tags(o) +
+      '</div><div class="lines">' + itemLines(o) + '</div><div class="btns">' + b + '</div></div>';
+  }
+  function histRow(o) {
+    var b = '';
+    if (o.status === 'ยกเลิก') b = btn(o, 'restore', 'กู้คืน', 'sm');
+    else b = paidBtn(o).replace('class="btn', 'class="btn sm');
+    return '<div class="hist" data-oid="' + escHtml(o.orderId) + '"><div class="tx">' + headText(o) + ' · ' + escHtml(o.status) +
+      (o.status !== 'ยกเลิก' ? ' · ' + (o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย') : '') +
+      (o.channel && o.channel !== 'มือถือ' ? ' · ' + escHtml(o.channel) : '') + '</div>' + b + '</div>';
+  }
+
+  function wide() { return window.matchMedia && window.matchMedia('(min-width: 900px)').matches; }
+  function showTab() {
+    var colsTab = (tab === 'new' || tab === 'ready');
+    $('cols').hidden = !colsTab;
+    $('p-new').hidden = !(tab === 'new' || (colsTab && wide()));
+    $('p-ready').hidden = !(tab === 'ready' || (colsTab && wide()));
+    $('p-hist').hidden = tab !== 'hist';
+    $('p-menu').hidden = tab !== 'menu';
+    $('p-sum').hidden = tab !== 'sum';
+    ['new', 'ready', 'hist', 'menu', 'sum'].forEach(function (t) { $('tab-' + t).className = (t === tab ? 'on' : ''); });
+  }
+  window.addEventListener('resize', showTab);
+
+  function renderBars() {
+    var ob = $('offline-bar');
+    if (offline) { ob.hidden = false; ob.textContent = 'ออฟไลน์' + (queue.length ? ' — มี ' + queue.length + ' คำสั่งรอส่ง' : ''); }
+    else ob.hidden = true;
+  }
+
+  function renderMenuPanel(v) {
+    var h = '';
+    if (!v) h = '<div class="empty">' + (offline ? 'โหลดเมนูไม่สำเร็จ ลองใหม่<br><button type="button" class="btn pri" id="menu-retry">ลองใหม่</button>' : 'กำลังโหลดเมนู…') + '</div>';
+    else {
+      var n = 0;
+      ['แป้ง', 'ไส้', 'ซอส'].forEach(function (cat) {
+        var arr = (v.menu && v.menu[cat]) || [];
+        n += arr.length;
+        if (!arr.length) return;
+        h += '<h2>' + escHtml(cat === 'ไส้' ? 'ท็อปปิ้ง' : cat) + '</h2>';
+        arr.forEach(function (it) {
+          h += '<div class="mrow"><span class="nm">' + escHtml(it.name) + ' · ' + escHtml(it.price) + '฿</span>' +
+            '<button type="button" class="tgl ' + (it.available ? 'on' : 'off') + '" data-avail="' + escHtml(it.id) + '" data-to="' + (it.available ? 'false' : 'true') + '">' +
+            (it.available ? 'มีขาย' : 'หมด') + '</button></div>';
+        });
+      });
+      if (!n) h = '<div class="empty">ร้านยังไม่เปิดรับออเดอร์</div>';
+    }
+    h += '<div style="margin-top:18px"><button type="button" class="btn pri" id="btn-kiosk" style="width:100%">ใช้เครื่องนี้เป็นจุดสั่งหน้าร้าน</button></div>';
+    $('p-menu').innerHTML = h;
+  }
+
+  function dToInput(d) { return d && d.length === 8 ? d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8) : ''; }
+  function inputToD(s) { return String(s || '').replace(/-/g, ''); }
+  function listHtml(id, m) {
+    var keys = Object.keys(m || {});
+    return '<ul class="sl" id="' + id + '">' + (keys.length ? keys.map(function (k) { return '<li>' + escHtml(k) + ' × ' + escHtml(m[k]) + '</li>'; }).join('') : '<li>—</li>') + '</ul>';
+  }
+  function renderSummary() {
+    var s = sumData, h = '<div class="stat"><span>เลือกวัน</span><input type="date" id="sum-date" value="' + escHtml(dToInput(sumDate)) + '"></div>';
+    if (sumMsg) h += '<div class="empty" id="sum-msg">' + escHtml(sumMsg) + '</div>';
+    if (s) {
+      h += '<div class="stat"><span>ออเดอร์ (ไม่นับยกเลิก)</span><b id="sum-orders">' + escHtml(s.orders) + '</b></div>' +
+        '<div class="stat"><span>ชิ้น</span><b id="sum-crepes">' + escHtml(s.crepes) + '</b></div>' +
+        '<div class="stat"><span>ยอดจ่ายแล้ว ฿</span><b id="sum-paidTotal">' + escHtml(s.paidTotal) + '</b></div>' +
+        '<div class="stat"><span>ยังไม่จ่าย (ออเดอร์)</span><b id="sum-unpaidCount">' + escHtml(s.unpaidCount) + '</b></div>' +
+        '<div class="stat"><span>ยังไม่จ่าย ฿</span><b id="sum-unpaidTotal">' + escHtml(s.unpaidTotal) + '</b></div>' +
+        '<div class="stat"><span>ยกเลิก</span><b id="sum-cancelled">' + escHtml(s.cancelled) + '</b></div>' +
+        '<div class="stat"><span>ช่องทาง</span><span id="sum-channel">' + ['มือถือ', 'หน้าร้าน', 'คนขาย'].map(function (c) { return escHtml(c) + ' ' + escHtml((s.byChannel || {})[c] || 0); }).join(' · ') + '</span></div>' +
+        '<h2>แป้ง</h2>' + listHtml('sum-byBase', s.byBase) + '<h2>ท็อปปิ้ง</h2>' + listHtml('sum-byFilling', s.byFilling) + '<h2>ซอส</h2>' + listHtml('sum-bySauce', s.bySauce);
+    }
+    $('p-sum').innerHTML = h;
+  }
+
+  function renderAll() {
+    var v = view();
+    renderBars();
+    var newL = [], readyL = [], histL = [];
+    if (v) v.orders.forEach(function (o) {
+      if (o.status === 'ใหม่') newL.push(o); else if (o.status === 'เสร็จ') readyL.push(o); else histL.push(o);
+    });
+    var cn = $('cnt-new'), cr = $('cnt-ready');
+    cn.textContent = newL.length; cn.className = 'cnt' + (newL.length ? '' : ' z');
+    cr.textContent = readyL.length; cr.className = 'cnt' + (readyL.length ? '' : ' z');
+    var loading = '<div class="empty">' + (offline ? 'โหลดข้อมูลไม่สำเร็จ ลองใหม่<br><button type="button" class="btn pri" id="data-retry">ลองใหม่</button>' : 'กำลังโหลด…') + '</div>';
+    $('p-new').innerHTML = !v ? loading : (newL.length ? newL.map(card).join('') : '<div class="empty">ไม่มีออเดอร์ใหม่</div>');
+    $('p-ready').innerHTML = !v ? loading : (readyL.length ? readyL.map(card).join('') : '<div class="empty">ไม่มีออเดอร์รอรับ</div>');
+    $('p-hist').innerHTML = !v ? loading : (histL.length ? histL.map(histRow).join('') : '<div class="empty">ยังไม่มีประวัติ</div>');
+    renderMenuPanel(v);
+    if (tab !== 'sum' || !$('sum-date')) { /* สรุปวาดเมื่อเปิดแท็บ/ได้ข้อมูล */ }
+    showTab();
+  }
+
+  // ---------- ลูปซิงก์ + คิวคำสั่ง ----------
+  function sendCmd(c) {
+    if (c.k === 'act') return api('staff_act', { pin: pin, orderId: c.orderId, op: c.op }, 10000);
+    return api('staff_avail', { pin: pin, id: c.id, available: c.available }, 10000);
+  }
+  function patchFrom(c, r) {
+    if (!srv) return;
+    if (c.k === 'act' && r.order) {
+      for (var i = 0; i < srv.orders.length; i++) if (srv.orders[i].orderId === c.orderId) {
+        for (var k in r.order) srv.orders[i][k] = r.order[k];
+      }
+    } else if (c.k === 'avail') {
+      Object.keys(srv.menu || {}).forEach(function (cat) { srv.menu[cat].forEach(function (it) { if (it.id === c.id) it.available = c.available; }); });
+    }
+    saveCache();
+  }
+  function handleAuth(r) {
+    if (r && (r.error === 'bad_pin' || r.error === 'locked')) {
+      clearPin(r.error === 'locked' ? (r.message || 'ใส่ PIN ผิดหลายครั้ง รอ 10 นาที') : 'PIN ไม่ถูกต้อง');
+      return true;
+    }
+    return false;
+  }
+
+  function effects(ids) {
+    ids.forEach(function (id) {
+      flashUntil[id] = Date.now() + 3000; fresh[id] = true;
+      setTimeout(function () { delete flashUntil[id]; renderAll(); }, 3050);
+    });
+    beep();
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* ignore */ }
+  }
+  function onNew(ids) {
+    if (document.hidden || returning) { awayIds = awayIds.concat(ids); return; }
+    effects(ids);
+  }
+  function applySync(r) {
+    var newOnes = [];
+    r.orders.forEach(function (o) {
+      if (!known[o.orderId]) { known[o.orderId] = 1; if (knownInit && o.status === 'ใหม่') newOnes.push(o.orderId); }
+    });
+    knownInit = true;
+    srv = { rev: r.rev, date: r.date, orders: r.orders, menu: r.menu };
+    saveCache();
+    if (newOnes.length) onNew(newOnes);
+    if (!sumDate) sumDate = srv.date;
+    renderAll();
+    if (tab === 'sum') loadSummary();
+  }
+
+  async function cycle() {
+    while (queue.length) {
+      var c = queue[0], r;
+      try { r = await sendCmd(c); } catch (e) { offline = true; renderAll(); return; }
+      if (r && r.ok) { queue.shift(); saveQ(); patchFrom(c, r); }
+      else if (handleAuth(r)) return;
+      else { queue.shift(); saveQ(); toast('ทำรายการไม่ได้: ' + ((r && r.message) || '')); if (srv) srv.rev = null; }
+      renderAll();
+    }
+    var r2;
+    try { r2 = await api('staff_sync', { pin: pin, rev: srv ? srv.rev : null }, 10000); } catch (e) { offline = true; renderAll(); return; }
+    offline = false;
+    if (!r2 || !r2.ok) { handleAuth(r2); renderAll(); return; }
+    if (r2.same) { renderBars(); return; }
+    applySync(r2);
+    if (!rules) {
+      api('menu', {}, 10000).then(function (m) { if (m && m.ok) { rules = m.rules; saveCache(); } }, function () { /* ignore */ });
+    }
+  }
+
+  function schedule() {
+    clearTimeout(syncT);
+    if (!pin) return;
+    syncT = setTimeout(tickSync, ((rules && rules.staffPollSec) || 5) * 1000 / SPEED);
+  }
+  function tickSync(cb) {
+    if (typeof cb === 'function') waiters.push(cb);
+    if (!pin) { waiters = []; return; }
+    if (busy) { again = true; return; }
+    busy = true;
+    function done() {
+      busy = false;
+      if (again) { again = false; tickSync(); return; }
+      var w = waiters; waiters = [];
+      w.forEach(function (f) { try { f(); } catch (e) { /* ignore */ } });
+      schedule();
+    }
+    cycle().then(done, done);
+  }
+
+  function act(orderId, op) {
+    queue.push({ k: 'act', id: Date.now() + '-' + Math.random(), orderId: orderId, op: op });
+    saveQ(); delete fresh[orderId];
+    renderAll();
+    tickSync();
+  }
+
+  // ---------- ยืนยันในหน้า ----------
+  var cfYes = null;
+  function askConfirm(msg, yes) {
+    cfYes = yes; $('cf-msg').textContent = msg; $('confirm').hidden = false;
+  }
+  $('cf-no').onclick = function () { cfYes = null; $('confirm').hidden = true; };
+  $('cf-yes').onclick = function () { var f = cfYes; cfYes = null; $('confirm').hidden = true; if (f) f(); };
+
+  // ---------- เหตุการณ์ในหน้า ----------
+  $('main').addEventListener('click', function (ev) {
+    var t = ev.target;
+    var el = t.closest ? t.closest('[data-act],[data-avail],#btn-kiosk,#menu-retry,#data-retry') : null;
+    var cardEl = t.closest ? t.closest('.ord') : null;
+    if (cardEl && fresh[cardEl.getAttribute('data-oid')]) { delete fresh[cardEl.getAttribute('data-oid')]; renderAll(); }
+    if (!el) return;
+    if (el.id === 'btn-kiosk') { lsSet('crepe_kiosk_pin', pin); window.location.href = 'index.html'; return; }
+    if (el.id === 'menu-retry' || el.id === 'data-retry') { tickSync(); return; }
+    var v = el.getAttribute('data-avail');
+    if (v) { queue.push({ k: 'avail', id: v, available: el.getAttribute('data-to') === 'true' }); saveQ(); renderAll(); tickSync(); return; }
+    var op = el.getAttribute('data-act'), oid = el.getAttribute('data-oid');
+    if (op === 'cancel') {
+      var q1 = findOrder(oid);
+      askConfirm('ยืนยันยกเลิกคิว ' + (q1 ? q1.queue : '') + '?', function () { act(oid, 'cancel'); });
+    } else if (op === 'unpaid') {
+      var q2 = findOrder(oid);
+      askConfirm('ยืนยันยกเลิกการจ่ายของคิว ' + (q2 ? q2.queue : '') + '?', function () { act(oid, 'unpaid'); });
+    } else act(oid, op);
+  });
+  function findOrder(oid) {
+    var v = view();
+    if (!v) return null;
+    for (var i = 0; i < v.orders.length; i++) if (v.orders[i].orderId === oid) return v.orders[i];
+    return null;
+  }
+
+  $('tabs').addEventListener('click', function (ev) {
+    var b = ev.target.closest ? ev.target.closest('[data-tab]') : null;
+    if (!b) return;
+    tab = b.getAttribute('data-tab');
+    showTab();
+    if (tab === 'sum') loadSummary();
+  });
+
+  function loadSummary() {
+    if (!sumDate) sumDate = (srv && srv.date) || '';
+    sumMsg = '';
+    renderSummary();
+    if (!sumDate) return;
+    var want = sumDate;
+    api('staff_summary', { pin: pin, date: want }, 10000).then(function (r) {
+      if (want !== sumDate) return;
+      if (r && r.ok) { sumData = r.summary; sumMsg = ''; }
+      else if (!handleAuth(r)) sumMsg = (r && r.message) || 'โหลดสรุปไม่สำเร็จ';
+      renderSummary();
+    }, function () { sumData = null; sumMsg = 'โหลดสรุปไม่สำเร็จ ตรวจเน็ต'; renderSummary(); });
+  }
+  $('p-sum').addEventListener('change', function (ev) {
+    if (ev.target && ev.target.id === 'sum-date') {
+      var d = inputToD(ev.target.value);
+      if (d.length === 8) { sumDate = d; loadSummary(); }
+    }
+  });
+
+  // ---------- สั่งหน้าร้านโดยคนขาย (D16) ----------
+  var orderUi = null;
+  function showScreen(name) {
+    $('main').hidden = (name !== 'main');
+    $('order-screen').hidden = (name !== 'order');
+    $('btn-order').hidden = (name !== 'main');
+    $('pin-screen').hidden = (name !== 'pin');
+    $('btn-logout').hidden = (name === 'pin');
+    $('bars').hidden = (name === 'pin');
+    updateMute();
+  }
+  $('btn-order').onclick = function () {
+    api('menu', {}, 10000).then(function (m) {
+      if (!m || !m.ok) throw new Error('menu');
+      rules = m.rules || rules;
+      var c = m.menu || {};
+      if (!(c['แป้ง'] || []).length) { toast('ร้านยังไม่เปิดรับออเดอร์'); return; }
+      if (!orderUi) {
+        orderUi = OrderUI.mount($('ui'), {
+          menu: m.menu, rules: rules, showPaidToggle: true,
+          onSubmit: function (p) {
+            var body = { clientOrderId: p.clientOrderId, deviceId: staffDevice, nickname: p.nickname, items: p.items, paid: !!p.paid, pin: pin, channel: 'staff' };
+            return api('order', body, 15000).then(function (r) { if (!r.ok) handleAuth(r); return r; },
+              function () { return { ok: false, error: 'offline', message: 'ส่งไม่ได้ ไม่มีเน็ต' }; });
+          },
+          errorText: function (r) { return r.error === 'bad_pin' ? 'PIN ร้านเปลี่ยน กรุณาเข้าสู่ระบบใหม่' : null; },
+          onSuccess: function (r, p) {
+            known[r.orderId] = 1;
+            $('od-queue').textContent = 'คิว ' + r.queue;
+            $('od-total').textContent = 'ยอด ' + r.total + '฿';
+            $('od-paid').textContent = p.paid ? 'รับเงินแล้ว' : 'ยังไม่ได้รับเงิน';
+            $('order-form').hidden = true; $('order-done').hidden = false;
+            orderUi.reset();
+            if (srv) srv.rev = null;
+            tickSync();
+          }
+        });
+      } else orderUi.setMenu(m.menu);
+      $('order-form').hidden = false; $('order-done').hidden = true;
+      showScreen('order');
+    }).catch(function () { toast('ส่งไม่ได้ ไม่มีเน็ต'); });
+  };
+  function backFromOrder() { showScreen('main'); renderAll(); }
+  $('order-back').onclick = backFromOrder;
+  $('od-back').onclick = backFromOrder;
+
+  // ---------- PIN ----------
+  var entered = '';
+  function pinDisp() { $('pin-disp').textContent = new Array(entered.length + 1).join('●'); }
+  $('keys').addEventListener('click', function (ev) {
+    var b = ev.target.closest ? ev.target.closest('button') : null;
+    if (!b) return;
+    ensureAudio();
+    var k = b.getAttribute('data-k');
+    if (k !== null) { if (entered.length < 12) entered += k; pinDisp(); }
+    else if (b.id === 'pin-del') { entered = entered.slice(0, -1); pinDisp(); }
+    else if (b.id === 'pin-go') {
+      if (!entered) return;
+      pin = entered; entered = ''; pinDisp();
+      lsSet('crepe_pin', pin);
+      $('pin-msg').textContent = '';
+      acquireWake();
+      enterMain();
+    }
+  });
+
+  function clearPin(msg) {
+    pin = null; lsDel('crepe_pin'); lsDel('crepe_staff_cache');
+    srv = null; knownInit = false; known = {}; clearTimeout(syncT);
+    entered = ''; pinDisp();
+    $('pin-msg').textContent = msg || '';
+    showScreen('pin');
+  }
+  $('btn-logout').onclick = function () { clearPin(''); };
+
+  function enterMain() {
+    showScreen('main');
+    renderAll();
+    tickSync();
+  }
+
+  // ---------- กลับเข้าแอป ----------
+  document.addEventListener('visibilitychange', function () {
+    if (!pin || document.hidden) return;
+    returning = true;
+    acquireWake(); ensureAudio();
+    tickSync(function () {
+      returning = false;
+      if (awayIds.length) {
+        var n = awayIds.length;
+        $('away-text').textContent = 'มีออเดอร์ใหม่ ' + n + ' รายการระหว่างที่ออกไป';
+        $('away-bar').hidden = false;
+        effects(awayIds); awayIds = [];
+        renderAll();
+      }
+      updateMute();
+    });
+  });
+  $('away-close').onclick = function () { $('away-bar').hidden = true; };
+
+  // ---------- เริ่มต้น ----------
+  function init() {
+    if (!pin) { showScreen('pin'); return; }
+    var c = jparse(lsGet('crepe_staff_cache'), null);
+    if (c && c.orders) {
+      srv = { rev: c.rev, date: c.date, orders: c.orders, menu: c.menu };
+      rules = c.rules || null;
+      c.orders.forEach(function (o) { known[o.orderId] = 1; });
+      knownInit = true; sumDate = c.date;
+    }
+    enterMain();
+    acquireWake();
+  }
+  init();
+})();
+</script>
+</body>
+</html>

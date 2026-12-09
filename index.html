@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เครป ณ ตุ๊ก</title>
+<style>
+  :root { --cream:#FBF3E4; --brown:#C98A4B; --char:#2B2B2B; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; padding:0; }
+  body { background:var(--cream); color:var(--char); font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif; font-size:18px; -webkit-text-size-adjust:100%; }
+  [hidden] { display:none !important; }
+  header { background:var(--brown); color:var(--char); padding:12px 16px; text-align:center; }
+  header h1 { margin:0; font-size:26px; }
+  #sub { font-size:16px; font-weight:700; min-height:0; }
+  main { max-width:560px; margin:0 auto; padding:14px 14px 40px; }
+  .card { background:#fff; border:1px solid #e6d6bb; border-radius:14px; padding:16px; margin-bottom:12px; }
+  .btn { min-height:52px; padding:10px 18px; border-radius:12px; border:2px solid var(--char); background:#fff; color:var(--char); font-size:18px; font-weight:700; cursor:pointer; width:100%; margin-top:10px; }
+  .btn.pri { background:var(--char); color:var(--cream); }
+  .btn.small { min-height:48px; width:auto; font-size:15px; font-weight:400; padding:6px 12px; }
+  .center { text-align:center; }
+  .qbig { font-size:56px; font-weight:800; line-height:1.1; margin:8px 0; }
+  .qmsg { font-size:22px; font-weight:700; margin:8px 0; }
+  .ready { background:var(--char); color:var(--cream); border-radius:14px; padding:18px; }
+  .offline { background:#fff3cd; color:#664d03; border-radius:10px; padding:8px 12px; margin:8px 0; font-size:16px; }
+  .lines { text-align:left; font-size:17px; line-height:1.5; margin:10px 0; }
+  .tot { font-size:22px; font-weight:700; }
+  #kiosk-bar { margin-top:24px; text-align:center; }
+  .exit-box { margin-top:12px; }
+  .exit-box input { width:100%; min-height:52px; font-size:18px; padding:8px 12px; border-radius:10px; border:2px solid #e6d6bb; }
+  .err { color:#8c1d18; font-weight:700; margin:8px 0; }
+</style>
+</head>
+<body>
+<header><h1>เครป ณ ตุ๊ก</h1><div id="sub" hidden>จุดสั่งหน้าร้าน</div></header>
+<main>
+  <section id="v-load" class="card center">กำลังโหลดเมนู…</section>
+  <section id="v-pick" hidden>
+    <div id="ui"></div>
+    <div id="kiosk-bar" hidden>
+      <button type="button" class="btn small" id="kiosk-exit">ออกจากโหมดหน้าร้าน</button>
+      <div class="exit-box card" id="exit-box" hidden>
+        <label for="exit-pin">ใส่ PIN ร้านเพื่อออกจากโหมดหน้าร้าน</label>
+        <input type="password" id="exit-pin" inputmode="numeric" autocomplete="off">
+        <div class="err" id="exit-msg" role="alert"></div>
+        <button type="button" class="btn pri" id="exit-ok">ยืนยัน</button>
+        <button type="button" class="btn" id="exit-cancel">ยกเลิก</button>
+      </div>
+    </div>
+  </section>
+  <section id="v-status" hidden></section>
+  <section id="v-done" hidden></section>
+</main>
+<script src="config.js"></script>
+<script src="order-ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  // ตัวเร่งเวลาสำหรับเทสต์เท่านั้น: อ่านจาก global ที่เทสต์ฉีดผ่าน CDP ก่อนสคริปต์หน้า (ไม่อ่านจาก URL) — production ไม่มีค่านี้ = 1
+  var SPEED = (typeof window.__crepeSpeed === 'number' && window.__crepeSpeed > 0) ? window.__crepeSpeed : 1;
+  var API = window.CREPE_API || '';
+  var escHtml = OrderUI.escHtml;
+
+  function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  function $(id) { return document.getElementById(id); }
+
+  var deviceId = lsGet('crepe_device');
+  if (!deviceId) { deviceId = OrderUI.newId(); lsSet('crepe_device', deviceId); }
+  var KIOSK_PIN = lsGet('crepe_kiosk_pin');
+  var kiosk = !!KIOSK_PIN;
+
+  var rules = {};
+  var menuRes = null, menuState = 'loading', ui = null, view = 'load';
+  var idleT = null, doneT = null, pollT = null, inflight = false, curId = null, stopped = false, lastStatus = null;
+
+  function api(action, body, timeoutMs) {
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var to = ctl ? setTimeout(function () { ctl.abort(); }, timeoutMs || 15000) : null;
+    var payload = {}; for (var k in body) payload[k] = body[k]; payload.action = action;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { if (to) clearTimeout(to); if (!r.ok) throw new Error('http'); return r.json(); },
+            function (e) { if (to) clearTimeout(to); throw e; });
+  }
+
+  function show(v) {
+    view = v;
+    ['load', 'pick', 'status', 'done'].forEach(function (n) { $('v-' + n).hidden = (n !== v); });
+    if (v !== 'pick') clearTimeout(idleT);
+  }
+
+  // ---------- เมนู ----------
+  function setLoad(html) { $('v-load').innerHTML = html; }
+
+  function loadMenu() {
+    menuState = 'loading';
+    if (view === 'load') setLoad('กำลังโหลดเมนู…');
+    api('menu', {}).then(function (res) {
+      if (!res || !res.ok) throw new Error('menu');
+      menuRes = res; rules = res.rules || rules;
+      var c = res.menu || {};
+      menuState = ((c['แป้ง'] || []).length) ? 'ok' : 'empty';
+      home();
+    }).catch(function () { menuState = 'error'; home(); });
+  }
+
+  function refreshMenu() {
+    api('menu', {}).then(function (res) {
+      if (res && res.ok) { menuRes = res; rules = res.rules || rules; if (ui) ui.setMenu(res.menu); }
+    }).catch(function () { /* เก็บเมนูเดิมไว้ */ });
+  }
+
+  function home() {
+    if (view !== 'load' && view !== 'pick') return;
+    if (menuState === 'ok') { mountUi(); show('pick'); armIdle(); }
+    else if (menuState === 'empty') { setLoad('ร้านยังไม่เปิดรับออเดอร์'); show('load'); }
+    else if (menuState === 'error') {
+      setLoad('โหลดเมนูไม่สำเร็จ ลองใหม่<button type="button" class="btn pri" id="retry">ลองใหม่</button>');
+      show('load');
+      $('retry').onclick = function () { setLoad('กำลังโหลดเมนู…'); loadMenu(); };
+    } else { setLoad('กำลังโหลดเมนู…'); show('load'); }
+  }
+
+  function mountUi() {
+    if (ui) { ui.setMenu(menuRes.menu); return; }
+    ui = OrderUI.mount($('ui'), {
+      menu: menuRes.menu, rules: rules, showPaidToggle: false,
+      onSubmit: function (p) {
+        var body = { clientOrderId: p.clientOrderId, deviceId: deviceId, nickname: p.nickname, items: p.items };
+        if (kiosk) { body.pin = KIOSK_PIN; body.channel = 'kiosk'; }
+        lsSet('crepe_pending', JSON.stringify({ id: p.clientOrderId }));
+        return api('order', body, 15000).then(function (res) {
+          // kiosk เก่าที่เก็บ PIN ดิบ → อัปเกรดเป็นโทเคนร้าน
+          if (kiosk && res && typeof res.token === 'string' && res.token) { KIOSK_PIN = res.token; lsSet('crepe_kiosk_pin', res.token); }
+          return res;
+        });
+      },
+      errorText: function (res) {
+        if (kiosk && res.error === 'bad_pin') return 'PIN ร้านเปลี่ยน กรุณาให้คนขายตั้งเครื่องใหม่';
+        return null;
+      },
+      onSuccess: function (res, p) {
+        lsDel('crepe_pending');
+        if (kiosk) { showDone(res); return; }
+        lsSet('crepe_current', p.clientOrderId);
+        ui.reset();
+        showStatus(p.clientOrderId);
+      }
+    });
+  }
+
+  function backToHome() {
+    clearTimeout(doneT);
+    if (menuState === 'ok') { mountUi(); ui.reset(); show('pick'); armIdle(); refreshMenu(); }
+    else { show('load'); loadMenu(); }
+  }
+
+  // ---------- kiosk ----------
+  function armIdle() {
+    clearTimeout(idleT);
+    if (!kiosk || view !== 'pick') return;
+    idleT = setTimeout(function () {
+      if (ui) ui.reset();
+      hideExit();
+      armIdle();
+    }, (rules.kioskIdleSec || 90) * 1000 / SPEED);
+  }
+  ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (kiosk) armIdle(); }, true);
+  });
+
+  function showDone(res) {
+    show('done');
+    $('v-done').innerHTML = '<div class="card center"><div>คิวของคุณ</div><div class="qbig" id="done-queue">คิว ' + escHtml(res.queue) + '</div>' +
+      '<div class="tot" id="done-total">ยอด ' + escHtml(res.total) + '฿</div>' +
+      '<div class="qmsg" id="done-msg">ชำระที่คนขาย · ฟังเสียงเรียกคิวนะคะ</div>' +
+      '<button type="button" class="btn pri" id="done-next">เสร็จ — ให้คนถัดไปสั่ง</button></div>';
+    $('done-next').onclick = backToHome;
+    clearTimeout(doneT);
+    doneT = setTimeout(backToHome, (rules.kioskDoneSec || 15) * 1000 / SPEED);
+  }
+
+  function hideExit() { $('exit-box').hidden = true; $('exit-msg').textContent = ''; $('exit-pin').value = ''; }
+
+  if (kiosk) {
+    $('sub').hidden = false;
+    $('kiosk-bar').hidden = false;
+    $('kiosk-exit').onclick = function () { $('exit-box').hidden = false; $('exit-pin').focus(); };
+    $('exit-cancel').onclick = hideExit;
+    $('exit-ok').onclick = function () {
+      var pin = $('exit-pin').value;
+      $('exit-msg').textContent = '';
+      api('staff_sync', { pin: pin, rev: 'x' }, 15000).then(function (res) {
+        if (res && res.ok) { lsDel('crepe_kiosk_pin'); window.location.reload(); }
+        else if (res && res.error === 'locked') $('exit-msg').textContent = res.message;
+        else $('exit-msg').textContent = 'PIN ไม่ถูกต้อง ยังอยู่ในโหมดหน้าร้าน';
+      }).catch(function () { $('exit-msg').textContent = 'ตรวจสอบไม่สำเร็จ ตรวจเน็ตแล้วลองใหม่'; });
+    };
+  }
+
+  // ---------- หน้าสถานะ (มือถือ) ----------
+  function itemLine(it, i) {
+    var fs = (it.f || []).map(function (f) { return escHtml(f.name); }).join('+') || 'ไม่ใส่ท็อปปิ้ง';
+    var ss = Array.isArray(it.s) ? it.s : [];
+    return (i + 1) + ') ' + escHtml(it.b.name) + ' · ' + fs + ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
+  }
+
+  function renderStatus(d, offline, note) {
+    var h = '<div class="card center">';
+    if (!d) {
+      h += note ? '<div class="qmsg" id="st-msg">' + escHtml(note) + '</div>' : '<div id="st-msg">กำลังโหลด…</div>';
+    } else {
+      var msg, cls = '', fin = false;
+      if (d.status === 'ใหม่') msg = d.paid ? 'ชำระแล้ว · กำลังรอทำ' : 'รอทำ · กรุณาชำระเงินที่บูธ';
+      else if (d.status === 'เสร็จ') { msg = 'เสร็จแล้ว มารับได้เลย!'; cls = ' ready'; }
+      else if (d.status === 'รับแล้ว') { msg = 'ขอบคุณค่ะ'; fin = true; }
+      else { msg = 'ออเดอร์ถูกยกเลิก โปรดติดต่อร้าน'; fin = true; }
+      h += '<div class="qbig" id="st-queue">คิว ' + escHtml(d.queue) + '</div>';
+      if (d.nickname) h += '<div id="st-nick">' + escHtml(d.nickname) + '</div>';
+      h += '<div class="qmsg' + cls + '" id="st-msg">' + escHtml(msg) + '</div>';
+      h += '<div class="lines" id="st-items">' + (d.items || []).map(function (it, i) { return itemLine(it, i) + '<br>'; }).join('') + '</div>';
+      h += '<div class="tot" id="st-total">ยอด ' + escHtml(d.total) + '฿</div>';
+      if (fin) h += '<button type="button" class="btn pri" id="new-order">สั่งใหม่</button>';
+    }
+    if (offline) h += '<div class="offline" id="st-offline">ออฟไลน์ — กำลังลองใหม่</div>';
+    h += '</div>';
+    $('v-status').innerHTML = h;
+    var nb = $('new-order');
+    if (nb) nb.onclick = function () { lsDel('crepe_current'); curId = null; backToHome(); };
+  }
+
+  function finish() { stopped = true; clearTimeout(pollT); lsDel('crepe_current'); }
+
+  function showStatus(cid) {
+    curId = cid; stopped = false; lastStatus = null;
+    show('status');
+    renderStatus(null, false);
+    pollNow();
+  }
+
+  function schedule() {
+    clearTimeout(pollT);
+    if (stopped || document.hidden) return;
+    pollT = setTimeout(pollNow, (rules.customerPollSec || 10) * 1000 / SPEED);
+  }
+
+  function pollNow() {
+    clearTimeout(pollT);
+    if (stopped || document.hidden || inflight || !curId) return;
+    inflight = true;
+    var mine = curId;
+    api('status', { clientOrderId: mine }, 10000).then(function (res) {
+      inflight = false;
+      if (mine !== curId || stopped) return;
+      if (res && res.ok) {
+        if (res.status === 'เสร็จ' && (!lastStatus || lastStatus !== 'เสร็จ')) {
+          try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* ignore */ }
+        }
+        lastStatus = res.status;
+        renderStatus(res, false);
+        if (res.status === 'รับแล้ว' || res.status === 'ยกเลิก') { finish(); return; }
+      } else if (res && res.error === 'not_found') {
+        renderStatus(null, false, 'ไม่พบออเดอร์นี้');
+        $('v-status').firstChild.insertAdjacentHTML('beforeend', '<button type="button" class="btn pri" id="new-order">สั่งใหม่</button>');
+        $('new-order').onclick = function () { lsDel('crepe_current'); curId = null; backToHome(); };
+        finish(); return;
+      } else {
+        renderStatus(lastStatusData, true);
+      }
+      schedule();
+    }).catch(function () {
+      inflight = false;
+      if (mine !== curId || stopped) return;
+      renderStatus(lastStatusData, true);
+      schedule();
+    });
+  }
+  var lastStatusData = null;
+  // เก็บข้อมูลล่าสุดไว้แสดงตอนออฟไลน์
+  var _render = renderStatus;
+  renderStatus = function (d, offline, note) { if (d) lastStatusData = d; _render(d, offline, note); };
+
+  document.addEventListener('visibilitychange', function () {
+    if (view === 'status' && !stopped) { if (document.hidden) clearTimeout(pollT); else pollNow(); }
+  });
+
+  // ---------- เริ่มต้น ----------
+  function init() {
+    var cur = kiosk ? null : lsGet('crepe_current');
+    if (cur) { showStatus(cur); loadMenu(); return; }
+    show('load');
+    loadMenu();
+    var pend = kiosk ? null : lsGet('crepe_pending');
+    if (pend) {
+      // เคยกดส่งแล้วเน็ตหลุด/โหลดหน้าใหม่ — ถามเซิร์ฟเวอร์ว่าออเดอร์นั้นเข้าไปหรือยัง
+      var pid = null;
+      try { pid = JSON.parse(pend).id; } catch (e) { pid = null; }
+      if (!pid) { lsDel('crepe_pending'); return; }
+      api('status', { clientOrderId: pid }, 10000).then(function (res) {
+        if (res && res.ok) { lsDel('crepe_pending'); lsSet('crepe_current', pid); if (view === 'load' || view === 'pick') showStatus(pid); }
+        else if (res && res.error === 'not_found') lsDel('crepe_pending');
+      }).catch(function () { /* เก็บไว้ลองครั้งหน้า */ });
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
