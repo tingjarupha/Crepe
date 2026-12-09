@@ -536,7 +536,7 @@
       if (!(c['แป้ง'] || []).length) { toast('ร้านยังไม่เปิดรับออเดอร์'); return; }
       if (!orderUi) {
         orderUi = OrderUI.mount($('ui'), {
-          menu: m.menu, rules: rules, showPaidToggle: true,
+          menu: m.menu, sets: m.sets || [], rules: rules, showPaidToggle: true,
           onSubmit: function (p) {
             var body = { clientOrderId: p.clientOrderId, deviceId: staffDevice, nickname: p.nickname, items: p.items, paid: !!p.paid, pin: pin, channel: 'staff' };
             return api('order', body, 15000).then(function (r) { if (!r.ok) handleAuth(r); return r; },
@@ -554,7 +554,7 @@
             tickSync();
           }
         });
-      } else orderUi.setMenu(m.menu);
+      } else orderUi.setMenu(m.menu, m.sets || []);
       $('order-form').hidden = false; $('order-done').hidden = true;
       showScreen('order');
     }).catch(function () { toast('ส่งไม่ได้ ไม่มีเน็ต'); });

@@ -1,9 +1,10 @@
-/* order-ui.js — ตัวเลือก 3 ขั้น + ตะกร้า ใช้ร่วม index.html (ลูกค้า/kiosk) และ staff.html (สั่งแทน D16)
+/* order-ui.js — หน้าเลือกเครปหน้าเดียว (1. Crepe · 2. Topping หวาน/คาว · 3. Sauce) + แถบราคาติดล่าง + ตะกร้า ใช้ร่วม index.html (ลูกค้า/kiosk) และ staff.html (สั่งแทน D16)
  *
- * OrderUI.mount(el, opts) -> { setMenu(menu), markSoldOut(names, ids), reset(), destroy() }
+ * OrderUI.mount(el, opts) -> { setMenu(menu, sets), markSoldOut(names, ids), reset(), destroy() }
  *   markSoldOut: ถ้ามี ids (array ไม่ว่าง) ทำเครื่องหมายด้วย id อย่างเดียว (กันชื่อซ้ำ เช่น วานิลลา แป้ง/ท็อปปิ้ง) ไม่งั้น fallback ชื่อ
- *   opts.menu            {แป้ง:[{id,name,price,available}], ไส้:[...], ซอส:[...]}  (response ของ action menu)
- *   opts.rules           RULES จาก server (maxItems, maxFillings, minFillings, nicknameMax)
+ *   opts.menu            {แป้ง:[{id,name,price,available,group}], ไส้:[...], ซอส:[...]}  group = 'หวาน'|'คาว'|'' (ใช้กับไส้)  (response ของ action menu)
+ *   opts.sets            [{name,b:id,f:[id..],s:[id..]}]  เมนูแนะนำจาก server (กด = ติ๊กให้ แล้วแก้ต่อได้ · ราคาคำนวณจากเมนู)
+ *   opts.rules           RULES จาก server (maxItems, nicknameMax) — ท็อปปิ้ง/ซอสไม่จำกัดจำนวน
  *   opts.showPaidToggle  true = มีช่องติ๊ก "รับเงินแล้ว" (สั่งแทนโดยคนขาย)
  *   opts.onSubmit(payload) -> Promise<response>   payload = {clientOrderId, items:[{b,f:[id..],s:[id..]}], nickname, paid?}
  *                         reject/throw = เน็ตล้ม (UI แสดงข้อความและใช้ clientOrderId เดิมเมื่อกดซ้ำ)
@@ -21,11 +22,24 @@
     '.oui-hint{font-size:14px;color:#6b5a45;font-weight:400}',
     '.oui-price{font-size:20px;margin:6px 0 12px;padding:8px 12px;background:#fff;border-radius:10px;border:1px solid #e6d6bb}',
     '.oui-price b{font-size:28px;color:#8a5a22}',
-    '.oui-opts{display:flex;flex-direction:column;gap:8px}',
-    '.oui-opt{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;background:#fff;border:2px solid #e6d6bb;border-radius:12px;font-size:18px;cursor:pointer}',
-    '.oui-opt input{width:24px;height:24px;flex:none;accent-color:#2B2B2B}',
-    '.oui-opt .nm{flex:1}',
-    '.oui-opt .pr{color:#8a5a22;font-weight:700}',
+    '.oui-sec{margin:14px 0 8px;padding-bottom:4px;border-bottom:2px solid #e6d6bb}',
+    '.oui-sec:first-child{margin-top:4px}',
+    '.oui-h{font-size:20px;font-weight:800}',
+    '.oui-sec .oui-hint{margin-left:8px}',
+    '.oui-sub{font-size:16px;font-weight:700;color:#8a5a22;margin:10px 0 6px}',
+    '.oui-opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px}',
+    '.oui-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:8px;margin-top:14px;padding:10px 12px;background:#FBF3E4;border-top:2px solid #e6d6bb;box-shadow:0 -4px 10px rgba(0,0,0,.08)}',
+    '.oui-bar .bp{flex:1;font-size:18px;white-space:nowrap}',
+    '.oui-bar .bp b{font-size:26px;color:#8a5a22}',
+    '.oui-bar .oui-btn{flex:none;padding:10px 12px}',
+    '.oui-opt{display:flex;align-items:center;gap:8px;min-height:56px;padding:8px 8px;background:#fff;border:2px solid #e6d6bb;border-radius:12px;font-size:16px;cursor:pointer}',
+    '.oui-opt input{width:22px;height:22px;flex:none;accent-color:#2B2B2B;margin:0}',
+    '.oui-opt .nm{flex:1;min-width:0;overflow-wrap:break-word;word-break:normal;line-height:1.3}',
+    '.oui-opt .nm small{display:block;font-size:13px;color:#6b5a45;line-height:1.25}',
+    '.oui-nw{white-space:nowrap}',
+    '.oui-setbtn{font-family:inherit;text-align:left;width:100%;color:inherit}',
+    '.oui-setbtn .nm{font-weight:700}',
+    '.oui-opt .pr{color:#8a5a22;font-weight:700;white-space:nowrap;flex:none;font-size:15px}',
     '.oui-opt.on{border-color:#2B2B2B;background:#fff7e8}',
     '.oui-opt.off{background:#e9e4da;color:#8a8a8a;cursor:not-allowed}',
     '.oui-opt.off .pr{color:#8a8a8a}',
@@ -73,14 +87,13 @@
     injectCss();
     var menu = opts.menu || {};
     var rules = opts.rules || {};
-    var maxF = rules.maxFillings || 3;
-    var minF = rules.minFillings || 0;
+    var sets = opts.sets || [];
     var maxItems = rules.maxItems || 10;
     var nickMax = rules.nicknameMax || 20;
     var st;
 
     function fresh() {
-      return { view: 'pick', step: 1, b: null, f: [], s: [], cart: [], nick: '', paid: false, sending: false, msg: '', pendingId: null };
+      return { view: 'pick', b: null, f: [], s: [], cart: [], nick: '', paid: false, sending: false, msg: '', pendingId: null };
     }
     st = fresh();
 
@@ -113,41 +126,85 @@
     function cartTotal() { return st.cart.reduce(function (a, it) { return a + itemPrice(it); }, 0); }
     function anyBad() { return st.cart.some(itemBad); }
 
-    function optHtml(type, name, it, checked, forceOff) {
-      var off = !it.available || forceOff;
+    function optHtml(type, name, it, checked, priceText) {
+      var off = !it.available;
       return '<label class="oui-opt' + (checked ? ' on' : '') + (off ? ' off' : '') + '">' +
         '<input type="' + type + '" name="' + name + '" value="' + escHtml(it.id) + '"' + (checked ? ' checked' : '') + (off ? ' disabled' : '') + '>' +
         '<span class="nm">' + escHtml(it.name) + (it.available ? '' : ' (หมด)') + '</span>' +
-        '<span class="pr">' + (it.price === 0 ? 'ฟรี' : escHtml(it.price) + '฿') + '</span></label>';
+        (priceText ? '<span class="pr">' + escHtml(priceText) + '</span>' : '') + '</label>';
+    }
+
+    // ราคาท็อปปิ้งที่ต่างกัน (> 0) น้อย→มาก รวมตัวที่หมด · ถ้าไม่มี → ''
+    function toppingRange() {
+      var seen = {}, ps = [];
+      (menu['ไส้'] || []).forEach(function (it) {
+        if (typeof it.price === 'number' && it.price > 0 && !seen[it.price]) { seen[it.price] = true; ps.push(it.price); }
+      });
+      ps.sort(function (a, b) { return a - b; });
+      return ps.length ? ' (' + ps.map(function (x) { return '+' + x; }).join('/') + ')' : '';
+    }
+    function secHead(n, id, title, hint) {
+      return '<div class="oui-sec"><span class="oui-h" id="' + id + '">' + escHtml(n + '. ' + title) + '</span>' +
+        '<span class="oui-hint">' + escHtml(hint) + '</span></div>';
+    }
+
+    function sameSet(a, b) {
+      if (a.length !== b.length) return false;
+      return a.every(function (x) { return b.indexOf(x) >= 0; });
+    }
+    function setBad(x) {
+      return itemBad({ b: x.b, f: x.f || [], s: x.s || [] });
+    }
+    function setHtml(x, i) {
+      var bad = setBad(x);
+      var on = !bad && st.b === x.b && sameSet(st.f, x.f || []) && sameSet(st.s, x.s || []);
+      var firstB = (menu['แป้ง'] || [])[0];
+      var bn = find(x.b), sub = [];
+      if (bn && firstB && bn.id !== firstB.id) sub.push(escHtml(bn.name));
+      // ชื่อซอสแต่ละตัวไม่ตัดกลางคำ — ขึ้นบรรทัดใหม่ได้แค่หลัง '+'
+      if ((x.s || []).length) sub.push('ซอส: ' + x.s.map(function (id) { var o = find(id); return '<span class="oui-nw">' + escHtml(o ? o.name : '?') + '</span>'; }).join('+<wbr>'));
+      if (bad) sub.push('(มีของหมด)');
+      return '<button type="button" class="oui-opt oui-setbtn' + (on ? ' on' : '') + (bad ? ' off' : '') + '" data-act="set" data-i="' + i + '"' + (bad ? ' disabled' : '') + '>' +
+        '<span class="nm">' + escHtml(x.name) + (sub.length ? '<small>' + sub.join(' · ') + '</small>' : '') + '</span>' +
+        '<span class="pr">' + itemPrice({ b: x.b, f: x.f || [], s: x.s || [] }) + '฿</span></button>';
     }
 
     function renderPick() {
-      var cur = { b: st.b, f: st.f, s: st.s };
-      var price = itemPrice({ b: cur.b, f: cur.f, s: cur.s });
-      var h = '<div class="oui"><div class="oui-step" id="oui-step">ขั้น ' + st.step + '/3 · ';
-      var opts2 = '', canNext = false;
-      if (st.step === 1) {
-        h += 'เลือกแป้ง</div>';
-        (menu['แป้ง'] || []).forEach(function (it) { opts2 += optHtml('radio', 'b', it, st.b === it.id, false); });
-        canNext = !!st.b;
-      } else if (st.step === 2) {
-        h += 'เลือกท็อปปิ้ง <span class="oui-hint">(' + (minF >= 1 ? minF + '–' + maxF + ' อย่าง' : 'ไม่บังคับ · สูงสุด ' + maxF + ' อย่าง') + ')</span></div>';
-        (menu['ไส้'] || []).forEach(function (it) {
-          var on = st.f.indexOf(it.id) >= 0;
-          opts2 += optHtml('checkbox', 'f', it, on, !on && st.f.length >= maxF);
-        });
-        canNext = st.f.length >= minF;
-      } else {
-        h += 'เลือกซอส <span class="oui-hint">(ฟรี · เลือกได้หลายอย่าง · ไม่บังคับ)</span></div>';
-        (menu['ซอส'] || []).forEach(function (it) { opts2 += optHtml('checkbox', 's', it, st.s.indexOf(it.id) >= 0, false); });
+      var price = itemPrice({ b: st.b, f: st.f, s: st.s });
+      var h = '<div class="oui">';
+      if (sets.length) {
+        h += '<div class="oui-sec"><span class="oui-h" id="oui-h0">★ Recommended</span><span class="oui-hint">เมนูแนะนำ · กดแล้วแก้ต่อได้</span></div>';
+        h += '<div class="oui-opts" id="oui-o0">';
+        sets.forEach(function (x, i) { h += setHtml(x, i); });
+        h += '</div>';
       }
-      h += '<div class="oui-price">ชิ้นนี้ <b id="oui-price">' + price + '</b>฿</div>';
-      h += '<div class="oui-opts">' + opts2 + '</div><div class="oui-nav">';
-      if (st.step > 1) h += '<button type="button" class="oui-btn" data-act="back">← ย้อน</button>';
-      else if (st.cart.length) h += '<button type="button" class="oui-btn" data-act="tocart">← กลับตะกร้า</button>';
-      if (st.step < 3) h += '<button type="button" class="oui-btn pri" data-act="next"' + (canNext ? '' : ' disabled') + '>ถัดไป →</button>';
-      else h += '<button type="button" class="oui-btn pri" data-act="add">เพิ่มลงตะกร้า</button>';
-      h += '</div></div>';
+      h += secHead(1, 'oui-h1', 'Crepe', 'เลือกแป้ง');
+      h += '<div class="oui-opts" id="oui-o1">';
+      (menu['แป้ง'] || []).forEach(function (it) { h += optHtml('radio', 'b', it, st.b === it.id, it.price + '฿'); });
+      h += '</div>';
+      h += secHead(2, 'oui-h2', 'Topping' + toppingRange(), 'เลือกได้หลายอย่าง');
+      var tops = menu['ไส้'] || [];
+      var anyGroup = tops.some(function (it) { return it.group === 'หวาน' || it.group === 'คาว'; });
+      var sections = anyGroup ? [['หวาน', 'หวาน'], ['คาว', 'คาว'], ['', 'อื่นๆ']] : [['*', '']];
+      sections.forEach(function (sec) {
+        var arr = tops.filter(function (it) {
+          if (sec[0] === '*') return true;
+          var g = (it.group === 'หวาน' || it.group === 'คาว') ? it.group : '';
+          return g === sec[0];
+        });
+        if (!arr.length) return;
+        if (sec[1]) h += '<div class="oui-sub" data-sub="' + escHtml(sec[1]) + '">' + escHtml(sec[1]) + '</div>';
+        h += '<div class="oui-opts">';
+        arr.forEach(function (it) { h += optHtml('checkbox', 'f', it, st.f.indexOf(it.id) >= 0, '+' + it.price); });
+        h += '</div>';
+      });
+      h += secHead(3, 'oui-h3', 'Sauce (Free)', 'ฟรี · เลือกได้หลายอย่าง');
+      h += '<div class="oui-opts" id="oui-o3">';
+      (menu['ซอส'] || []).forEach(function (it) { h += optHtml('checkbox', 's', it, st.s.indexOf(it.id) >= 0, it.price > 0 ? '+' + it.price : ''); });
+      h += '</div>';
+      h += '<div class="oui-bar" id="oui-bar"><div class="bp">ชิ้นนี้ <b id="oui-price">' + price + '</b>฿</div>';
+      if (st.cart.length) h += '<button type="button" class="oui-btn" data-act="tocart">ตะกร้า (' + st.cart.length + ')</button>';
+      h += '<button type="button" class="oui-btn pri" data-act="add"' + (st.b ? '' : ' disabled') + '>เพิ่มลงตะกร้า</button></div></div>';
       el.innerHTML = h;
     }
 
@@ -175,11 +232,11 @@
     }
 
     function render() {
-      if (st.view === 'cart' && !st.cart.length) { st.view = 'pick'; st.step = 1; }
+      if (st.view === 'cart' && !st.cart.length) { st.view = 'pick'; }
       if (st.view === 'cart') renderCart(); else renderPick();
     }
 
-    function startPick() { st.view = 'pick'; st.step = 1; st.b = null; st.f = []; st.s = []; }
+    function startPick() { st.view = 'pick'; st.b = null; st.f = []; st.s = []; }
 
     // ส่งครั้งก่อนไม่รู้ผล (เน็ตหลุด/คำตอบหาย) → server อาจสร้างออเดอร์ไปแล้ว: ต้องใช้ id เดิมต่อแม้แก้ตะกร้า/ชื่อ (D10)
     function changed() { if (!st.unknown) st.pendingId = null; st.msg = ''; }
@@ -228,24 +285,25 @@
       render();
     }
 
+    function scrollTop() { try { root.scrollTo(0, 0); } catch (e) { /* ignore */ } }
+
     function onClick(ev) {
       var t = ev.target;
       while (t && t !== el && !(t.getAttribute && t.getAttribute('data-act'))) t = t.parentNode;
       if (!t || t === el) return;
       var act = t.getAttribute('data-act');
       if (t.disabled) return;
-      if (act === 'next') {
-        if (st.step === 1 && !st.b) return;
-        if (st.step === 2 && st.f.length < minF) return;
-        st.step++;
+      if (act === 'set') {
+        var sx = sets[parseInt(t.getAttribute('data-i'), 10)];
+        if (!sx || setBad(sx)) return;
+        st.b = sx.b; st.f = (sx.f || []).slice(); st.s = (sx.s || []).slice();
         render();
-      } else if (act === 'back') { st.step--; render(); }
-      else if (act === 'tocart') { st.view = 'cart'; render(); }
+      } else if (act === 'tocart') { st.view = 'cart'; render(); scrollTop(); }
       else if (act === 'add') {
-        if (st.cart.length >= maxItems) return;
+        if (st.cart.length >= maxItems || !st.b) return;
         st.cart.push({ b: st.b, f: st.f.slice(), s: st.s.slice() });
-        changed(); startPick(); st.view = 'cart'; render();
-      } else if (act === 'more') { startPick(); render(); }
+        changed(); startPick(); st.view = 'cart'; render(); scrollTop();
+      } else if (act === 'more') { startPick(); render(); scrollTop(); }
       else if (act === 'del') {
         st.cart.splice(parseInt(t.getAttribute('data-i'), 10), 1);
         changed(); render();
@@ -258,7 +316,7 @@
       if (t.name === 'b') { st.b = t.value; render(); }
       else if (t.name === 'f') {
         var i = st.f.indexOf(t.value);
-        if (t.checked && i < 0 && st.f.length < maxF) st.f.push(t.value);
+        if (t.checked && i < 0) st.f.push(t.value);
         else if (!t.checked && i >= 0) st.f.splice(i, 1);
         render();
       } else if (t.name === 's') {
@@ -280,7 +338,7 @@
     render();
 
     return {
-      setMenu: function (m) { menu = m || {}; render(); },
+      setMenu: function (m, s) { menu = m || {}; if (s !== undefined) sets = s || []; render(); },
       markSoldOut: markSoldOut,
       reset: function () { st = fresh(); render(); },
       destroy: function () {

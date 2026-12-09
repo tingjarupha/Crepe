@@ -107,7 +107,7 @@
 
   function refreshMenu() {
     api('menu', {}).then(function (res) {
-      if (res && res.ok) { menuRes = res; rules = res.rules || rules; if (ui) ui.setMenu(res.menu); }
+      if (res && res.ok) { menuRes = res; rules = res.rules || rules; if (ui) ui.setMenu(res.menu, res.sets || []); }
     }).catch(function () { /* เก็บเมนูเดิมไว้ */ });
   }
 
@@ -123,9 +123,9 @@
   }
 
   function mountUi() {
-    if (ui) { ui.setMenu(menuRes.menu); return; }
+    if (ui) { ui.setMenu(menuRes.menu, menuRes.sets || []); return; }
     ui = OrderUI.mount($('ui'), {
-      menu: menuRes.menu, rules: rules, showPaidToggle: false,
+      menu: menuRes.menu, sets: menuRes.sets || [], rules: rules, showPaidToggle: false,
       onSubmit: function (p) {
         var body = { clientOrderId: p.clientOrderId, deviceId: deviceId, nickname: p.nickname, items: p.items };
         if (kiosk) { body.pin = KIOSK_PIN; body.channel = 'kiosk'; }
