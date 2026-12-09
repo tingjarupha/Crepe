@@ -236,7 +236,7 @@
   function itemLines(o) {
     return (o.items || []).map(function (it, i) {
       var ss = Array.isArray(it.s) ? it.s : [];
-      return (i + 1) + ') ' + escHtml(it.b.name) + ' · ' + (OrderUI.fillsText(it.f || [], srv && srv.menu).map(escHtml).join('+') || 'ไม่ใส่ท็อปปิ้ง') +
+      return (i + 1) + ') ' + (it.special ? '\u2605 ' : '') + escHtml(it.b.name) + ' · ' + (OrderUI.fillsText(it.f || [], srv && srv.menu).map(escHtml).join('+') || 'ไม่ใส่ท็อปปิ้ง') +
         ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
     }).join('<br>');
   }

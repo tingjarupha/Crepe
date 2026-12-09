@@ -128,7 +128,43 @@
       }
       return null;
     }
+    // เมนูพิเศษราคาเหมา: ตรงสูตร = ท็อปปิ้ง multiset + ซอส set เท่ากันพอดี (แป้งอะไรก็ได้) · wildcard 'any' = prefix ชื่อท็อปปิ้ง 1 ตัวต่อ prefix
+    // ignoreSauce: ราคาเหมาไม่สนซอส (เจ้าของ 2026-12-10) · กรอบเข้ม/กดซ้ำยังเทียบซอสพอดี
+    function matchSet(sp, fIds, sIds, ignoreSauce) {
+      var cnt = {}, j, k;
+      fIds.forEach(function (id) { cnt[id] = (cnt[id] || 0) + 1; });
+      var spf = sp.f || [];
+      for (j = 0; j < spf.length; j++) { if (!cnt[spf[j]]) return false; cnt[spf[j]]--; }
+      var any = sp.any || [], used = {}, rem = 0;
+      var keys = Object.keys(cnt);
+      for (j = 0; j < keys.length; j++) {
+        for (var c = 0; c < cnt[keys[j]]; c++) {
+          rem++;
+          var x = find(keys[j]), nm = x ? String(x.name).trim() : '', ok = false;
+          for (k = 0; k < any.length; k++) { if (!used[k] && nm.indexOf(any[k]) === 0) { used[k] = true; ok = true; break; } }
+          if (!ok) return false;
+        }
+      }
+      if (rem !== any.length) return false;
+      if (ignoreSauce) return true;
+      var sps = sp.s || [];
+      if (sIds.length !== sps.length) return false;
+      return sps.every(function (id) { return sIds.indexOf(id) >= 0; });
+    }
+    function minBase() {
+      var m = null;
+      (menu['แป้ง'] || []).forEach(function (x) { if (typeof x.price === 'number' && (m === null || x.price < m)) m = x.price; });
+      return m;
+    }
+    function specialFor(it) {
+      for (var i = 0; i < sets.length; i++) {
+        if (sets[i].price !== undefined && matchSet(sets[i], it.f, it.s || [], true)) return sets[i];
+      }
+      return null;
+    }
     function itemPrice(it) {
+      var sp = specialFor(it), mb = minBase(), bb = find(it.b);
+      if (sp && bb && mb !== null) return sp.price + (bb.price - mb);
       var p = 0, b = find(it.b);
       if (b) p += b.price;
       it.f.forEach(function (id) { var x = find(id); if (x) p += x.price; });
@@ -143,7 +179,7 @@
     function itemText(it) {
       var b = find(it.b), fs = fillsText(it.f.map(function (id) { var x = find(id); return x || { id: id, name: '?' }; }), menu);
       var ss = (it.s || []).map(function (id) { var x = find(id); return x ? x.name : '?'; });
-      return escHtml(b ? b.name : '?') + ' · ' + (fs.length ? fs.map(escHtml).join('+') : 'ไม่ใส่ท็อปปิ้ง') + ' · ' +
+      return (specialFor(it) ? '\u2605 ' : '') + escHtml(b ? b.name : '?') + ' · ' + (fs.length ? fs.map(escHtml).join('+') : 'ไม่ใส่ท็อปปิ้ง') + ' · ' +
         (ss.length ? 'ซอส: ' + ss.map(escHtml).join('+') : 'ไม่ใส่ซอส');
     }
     function cartTotal() { return st.cart.reduce(function (a, it) { return a + itemPrice(it); }, 0); }
@@ -188,12 +224,40 @@
       b.forEach(function (x) { cb[x] = (cb[x] || 0) + 1; });
       return Object.keys(ca).every(function (k) { return ca[k] === cb[k]; });
     }
+    // ชิ้นที่กดกรอบเซ็ตแล้วได้ · wildcard = รสแรกที่มีขายตามลำดับเมนู · null = ของหมด (หา wildcard ไม่ได้)
+    function composeSet(x) {
+      var f = (x.f || []).slice();
+      var any = x.any || [];
+      for (var k = 0; k < any.length; k++) {
+        var pick = null, arr = menu['ไส้'] || [];
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i].available && String(arr[i].name).trim().indexOf(any[k]) === 0) { pick = arr[i]; break; }
+        }
+        if (!pick) return null;
+        f.push(pick.id);
+      }
+      return { b: x.b, f: f, s: (x.s || []).slice() };
+    }
     function setBad(x) {
-      return itemBad({ b: x.b, f: x.f || [], s: x.s || [] });
+      var c = composeSet(x);
+      return !c || itemBad(c);
+    }
+    function setPriceText(x) {
+      if (x.price !== undefined) { var mb = minBase(), bb = find(x.b); return x.price + ((bb && mb !== null) ? bb.price - mb : 0); }
+      return itemPrice(composeSet(x) || { b: x.b, f: x.f || [], s: x.s || [] });
+    }
+    function specialHint() {
+      var mb = minBase(), ds = [], seen = {};
+      (menu['แป้ง'] || []).forEach(function (x) {
+        var d = typeof x.price === 'number' && mb !== null ? x.price - mb : 0;
+        if (d > 0 && !seen[d]) { seen[d] = true; ds.push(d); }
+      });
+      ds.sort(function (a, b) { return a - b; });
+      return 'เมนูพิเศษ · ราคาเหมา' + (ds.length ? ' · เปลี่ยนแป้ง ' + ds.map(function (d) { return '+' + d; }).join('/') : '');
     }
     function setHtml(x, i) {
       var bad = setBad(x);
-      var on = !bad && st.b === x.b && sameSet(st.f, x.f || []) && sameSet(st.s, x.s || []);
+      var on = !bad && st.b === x.b && matchSet(x, st.f, st.s);
       var firstB = (menu['แป้ง'] || [])[0];
       var bn = find(x.b), sub = [];
       if (bn && firstB && bn.id !== firstB.id) sub.push(escHtml(bn.name));
@@ -202,16 +266,23 @@
       if (bad) sub.push('(มีของหมด)');
       return '<button type="button" class="oui-opt oui-setbtn' + (on ? ' on' : '') + (bad ? ' off' : '') + '" data-act="set" data-i="' + i + '"' + (bad ? ' disabled' : '') + '>' +
         '<span class="nm">' + escHtml(x.name) + (sub.length ? '<small>' + sub.join(' · ') + '</small>' : '') + '</span>' +
-        '<span class="pr">' + itemPrice({ b: x.b, f: x.f || [], s: x.s || [] }) + '฿</span></button>';
+        '<span class="pr">' + setPriceText(x) + '฿</span></button>';
     }
 
     function renderPick() {
       var price = itemPrice({ b: st.b, f: st.f, s: st.s });
       var h = '<div class="oui">';
-      if (sets.length) {
+      var hasSp = sets.some(function (x) { return x.price !== undefined; });
+      if (hasSp) {
+        h += '<div class="oui-sec"><span class="oui-h" id="oui-hs">★ Special</span><span class="oui-hint">' + escHtml(specialHint()) + '</span></div>';
+        h += '<div class="oui-opts" id="oui-os">';
+        sets.forEach(function (x, i) { if (x.price !== undefined) h += setHtml(x, i); });
+        h += '</div>';
+      }
+      if (sets.some(function (x) { return x.price === undefined; })) {
         h += '<div class="oui-sec"><span class="oui-h" id="oui-h0">★ Recommended</span><span class="oui-hint">เมนูแนะนำ · กดแล้วแก้ต่อได้</span></div>';
         h += '<div class="oui-opts" id="oui-o0">';
-        sets.forEach(function (x, i) { h += setHtml(x, i); });
+        sets.forEach(function (x, i) { if (x.price === undefined) h += setHtml(x, i); });
         h += '</div>';
       }
       // แป้งถูกสุด = ราคาเริ่มต้น (ไม่แสดงราคาบนกรอบ) · ตัวอื่นแสดง +ส่วนต่าง · ราคาที่คิดจริงยังเป็นราคาแป้งเต็ม (D3)
@@ -336,8 +407,8 @@
         var sx = sets[parseInt(t.getAttribute('data-i'), 10)];
         if (!sx || setBad(sx)) return;
         // กดเซ็ตที่ตรงอยู่แล้ว (กรอบเข้ม) ซ้ำ = ล้างชิ้นที่กำลังเลือก · ถ้าแก้ไปแล้ว (กรอบจาง) = ใส่ชุดเซ็ตคืน
-        if (st.b === sx.b && sameSet(st.f, sx.f || []) && sameSet(st.s, sx.s || [])) { st.b = null; st.f = []; st.s = []; }
-        else { st.b = sx.b; st.f = (sx.f || []).slice(); st.s = (sx.s || []).slice(); }
+        if (st.b === sx.b && matchSet(sx, st.f, st.s)) { st.b = null; st.f = []; st.s = []; }
+        else { var cs = composeSet(sx); st.b = cs.b; st.f = cs.f; st.s = cs.s; }
         render();
       } else if (act === 'qinc' || act === 'qdec') {
         var qid = t.getAttribute('data-id'), qx = find(qid), mx = (rules && rules.maxQty) || 10;

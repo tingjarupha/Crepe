@@ -239,7 +239,7 @@
   function itemLine(it, i) {
     var fs = OrderUI.fillsText(it.f || [], menuRes && menuRes.menu).map(escHtml).join('+') || 'ไม่ใส่ท็อปปิ้ง';
     var ss = Array.isArray(it.s) ? it.s : [];
-    return (i + 1) + ') ' + escHtml(it.b.name) + ' · ' + fs + ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
+    return (i + 1) + ') ' + (it.special ? '\u2605 ' : '') + escHtml(it.b.name) + ' · ' + fs + ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
   }
 
   function renderStatus(d, offline, note) {
