@@ -22,6 +22,7 @@
   .qbig { font-size:56px; font-weight:800; line-height:1.1; margin:8px 0; }
   .qmsg { font-size:22px; font-weight:700; margin:8px 0; }
   .ready { background:var(--char); color:var(--cream); border-radius:14px; padding:18px; }
+  .sndhint { font-size:16px; color:#7a6a55; margin:6px 0; }
   .offline { background:#fff3cd; color:#664d03; border-radius:10px; padding:8px 12px; margin:8px 0; font-size:16px; }
   .lines { text-align:left; font-size:17px; line-height:1.5; margin:10px 0; }
   .tot { font-size:22px; font-weight:700; }
@@ -199,9 +200,44 @@
     };
   }
 
+  // ---------- เสียงเรียกมารับ (มือถือ) ----------
+  // iPhone/Android เปิดเสียงได้หลังผู้ใช้แตะจอเท่านั้น → ปลดล็อกตอนแตะ (เช่นปุ่มส่งออเดอร์)
+  var ac = null, wl = null;
+  function audioOk() { return !!ac && ac.state === 'running'; }
+  function ensureAudio() {
+    try {
+      if (!ac) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) ac = new AC(); }
+      if (ac && ac.resume) { var p = ac.resume(); if (p && p.then) p.then(sndHint, sndHint); }
+    } catch (e) { /* ignore */ }
+  }
+  function beep() {
+    window.__beeps = (window.__beeps || 0) + 1;
+    if (!audioOk()) return;
+    try {
+      [0, 0.45].forEach(function (off) {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.value = 880; g.gain.value = 0.3;
+        o.connect(g); g.connect(ac.destination);
+        o.start(ac.currentTime + off); o.stop(ac.currentTime + off + 0.3);
+      });
+    } catch (e) { /* ignore */ }
+  }
+  // จอไม่ดับระหว่างรอ (จอล็อก = หน้าหยุด poll = ไม่มีเสียง)
+  function wakeOn() {
+    try { if (!wl && navigator.wakeLock && navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function (l) { wl = l; if (l && l.addEventListener) l.addEventListener('release', function () { wl = null; }); }, function () { /* ignore */ }); } catch (e) { /* ignore */ }
+  }
+  function wakeOff() { try { if (wl) wl.release(); } catch (e) { /* ignore */ } wl = null; }
+  function sndHint() {
+    var h = $('st-snd');
+    if (h) h.innerHTML = audioOk() ? '🔔 เปิดหน้านี้ค้างไว้ เสร็จแล้วจะมีเสียงเรียก' : '<button type="button" class="btn" id="snd-on">🔔 แตะเพื่อเปิดเสียงเรียกตอนเสร็จ</button>';
+  }
+  if (!kiosk) ['click', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (!audioOk()) ensureAudio(); }, true);
+  });
+
   // ---------- หน้าสถานะ (มือถือ) ----------
   function itemLine(it, i) {
-    var fs = (it.f || []).map(function (f) { return escHtml(f.name); }).join('+') || 'ไม่ใส่ท็อปปิ้ง';
+    var fs = OrderUI.fillsText(it.f || [], menuRes && menuRes.menu).map(escHtml).join('+') || 'ไม่ใส่ท็อปปิ้ง';
     var ss = Array.isArray(it.s) ? it.s : [];
     return (i + 1) + ') ' + escHtml(it.b.name) + ' · ' + fs + ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
   }
@@ -219,6 +255,7 @@
       h += '<div class="qbig" id="st-queue">คิว ' + escHtml(d.queue) + '</div>';
       if (d.nickname) h += '<div id="st-nick">' + escHtml(d.nickname) + '</div>';
       h += '<div class="qmsg' + cls + '" id="st-msg">' + escHtml(msg) + '</div>';
+      if (d.status === 'ใหม่') h += '<div class="sndhint" id="st-snd"></div>';
       h += '<div class="lines" id="st-items">' + (d.items || []).map(function (it, i) { return itemLine(it, i) + '<br>'; }).join('') + '</div>';
       h += '<div class="tot" id="st-total">ยอด ' + escHtml(d.total) + '฿</div>';
       if (fin) h += '<button type="button" class="btn pri" id="new-order">สั่งใหม่</button>';
@@ -228,9 +265,11 @@
     $('v-status').innerHTML = h;
     var nb = $('new-order');
     if (nb) nb.onclick = function () { lsDel('crepe_current'); curId = null; backToHome(); };
+    sndHint();
+    if (d && d.status === 'ใหม่') wakeOn(); else if (d) wakeOff();
   }
 
-  function finish() { stopped = true; clearTimeout(pollT); lsDel('crepe_current'); }
+  function finish() { stopped = true; clearTimeout(pollT); lsDel('crepe_current'); wakeOff(); }
 
   function showStatus(cid) {
     curId = cid; stopped = false; lastStatus = null;
@@ -255,6 +294,7 @@
       if (mine !== curId || stopped) return;
       if (res && res.ok) {
         if (res.status === 'เสร็จ' && (!lastStatus || lastStatus !== 'เสร็จ')) {
+          beep();
           try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* ignore */ }
         }
         lastStatus = res.status;

@@ -41,6 +41,12 @@
     '.oui-setbtn .nm{font-weight:700}',
     '.oui-opt .pr{color:#8a5a22;font-weight:700;white-space:nowrap;flex:none;font-size:15px}',
     '.oui-opt.on{border-color:#2B2B2B;background:#fff7e8}',
+    '.oui-qty{flex-direction:column;align-items:stretch;gap:6px;cursor:default}',
+    '.oui-qty .qh{display:flex;gap:6px;align-items:baseline;justify-content:space-between;line-height:1.3}',
+    '.oui-qty .qc{display:flex;align-items:center;justify-content:space-between;gap:4px}',
+    '.oui-qty .qn{flex:1;text-align:center;font-size:22px;font-weight:800}',
+    '.oui-qbtn{min-height:44px;min-width:44px;border-radius:10px;border:2px solid #2B2B2B;background:#fff;color:#2B2B2B;font-size:24px;font-weight:800;line-height:1;cursor:pointer;padding:0}',
+    '.oui-qbtn:disabled{opacity:.35;cursor:not-allowed}',
     '.oui-opt.off{background:#e9e4da;color:#8a8a8a;cursor:not-allowed}',
     '.oui-opt.off .pr{color:#8a8a8a}',
     '.oui-nav{display:flex;gap:10px;margin-top:14px}',
@@ -83,6 +89,23 @@
     root.document.head.appendChild(st);
   }
 
+  function fillLabel(f, menu) {
+    var nm = String(f.name).trim(), n = 0, arr = (menu && menu['ไส้']) || [];
+    for (var i = 0; i < arr.length; i++) if (String(arr[i].name).trim() === nm) n++;
+    return n >= 2 ? f.name + '(' + f.price + ')' : f.name;
+  }
+
+  // label ท็อปปิ้งของ 1 ชิ้น: จัดกลุ่มตาม id ตามลำดับที่ปรากฏครั้งแรก · จำนวน > 1 = ×n (ยังไม่ escape)
+  function fillsText(fList, menu) {
+    var order = [], cnt = {};
+    (fList || []).forEach(function (f) {
+      var k = (f.id !== undefined && f.id !== null) ? 'i' + f.id : 'n' + f.name;
+      if (!cnt[k]) { cnt[k] = { f: f, n: 0 }; order.push(k); }
+      cnt[k].n++;
+    });
+    return order.map(function (k) { return fillLabel(cnt[k].f, menu) + (cnt[k].n > 1 ? '\u00d7' + cnt[k].n : ''); });
+  }
+
   function mount(el, opts) {
     injectCss();
     var menu = opts.menu || {};
@@ -118,7 +141,7 @@
       return ids.some(function (id) { var x = find(id); return !x || !x.available; });
     }
     function itemText(it) {
-      var b = find(it.b), fs = it.f.map(function (id) { var x = find(id); return x ? x.name : '?'; });
+      var b = find(it.b), fs = fillsText(it.f.map(function (id) { var x = find(id); return x || { id: id, name: '?' }; }), menu);
       var ss = (it.s || []).map(function (id) { var x = find(id); return x ? x.name : '?'; });
       return escHtml(b ? b.name : '?') + ' · ' + (fs.length ? fs.map(escHtml).join('+') : 'ไม่ใส่ท็อปปิ้ง') + ' · ' +
         (ss.length ? 'ซอส: ' + ss.map(escHtml).join('+') : 'ไม่ใส่ซอส');
@@ -132,6 +155,16 @@
         '<input type="' + type + '" name="' + name + '" value="' + escHtml(it.id) + '"' + (checked ? ' checked' : '') + (off ? ' disabled' : '') + '>' +
         '<span class="nm">' + escHtml(it.name) + (it.available ? '' : ' (หมด)') + '</span>' +
         (priceText ? '<span class="pr">' + escHtml(priceText) + '</span>' : '') + '</label>';
+    }
+
+    function qtyOf(id) { var n = 0; st.f.forEach(function (x) { if (x === id) n++; }); return n; }
+    function qtyHtml(it) {
+      var n = qtyOf(it.id), off = !it.available, mx = (rules && rules.maxQty) || 10;
+      return '<div class="oui-opt oui-qty' + (n > 0 ? ' on' : '') + (off ? ' off' : '') + '" data-qid="' + escHtml(it.id) + '">' +
+        '<div class="qh"><span class="nm">' + escHtml(it.name) + (off ? ' (หมด)' : '') + '</span><span class="pr">+' + escHtml(String(it.price)) + '/ลูก</span></div>' +
+        '<div class="qc"><button type="button" class="oui-qbtn" data-act="qdec" data-id="' + escHtml(it.id) + '" aria-label="ลด"' + (off || n <= 0 ? ' disabled' : '') + '>\u2212</button>' +
+        '<span class="qn">' + n + '</span>' +
+        '<button type="button" class="oui-qbtn" data-act="qinc" data-id="' + escHtml(it.id) + '" aria-label="เพิ่ม"' + (off || n >= mx ? ' disabled' : '') + '>+</button></div></div>';
     }
 
     // ราคาท็อปปิ้งที่ต่างกัน (> 0) น้อย→มาก รวมตัวที่หมด · ถ้าไม่มี → ''
@@ -150,7 +183,10 @@
 
     function sameSet(a, b) {
       if (a.length !== b.length) return false;
-      return a.every(function (x) { return b.indexOf(x) >= 0; });
+      var ca = {}, cb = {};
+      a.forEach(function (x) { ca[x] = (ca[x] || 0) + 1; });
+      b.forEach(function (x) { cb[x] = (cb[x] || 0) + 1; });
+      return Object.keys(ca).every(function (k) { return ca[k] === cb[k]; });
     }
     function setBad(x) {
       return itemBad({ b: x.b, f: x.f || [], s: x.s || [] });
@@ -178,9 +214,12 @@
         sets.forEach(function (x, i) { h += setHtml(x, i); });
         h += '</div>';
       }
-      h += secHead(1, 'oui-h1', 'Crepe', 'เลือกแป้ง');
+      // แป้งถูกสุด = ราคาเริ่มต้น (ไม่แสดงราคาบนกรอบ) · ตัวอื่นแสดง +ส่วนต่าง · ราคาที่คิดจริงยังเป็นราคาแป้งเต็ม (D3)
+      var bases = (menu['แป้ง'] || []).map(function (it) { return it.price; }).filter(function (p) { return typeof p === 'number'; });
+      var base = bases.length ? Math.min.apply(null, bases) : null;
+      h += secHead(1, 'oui-h1', 'Crepe', base === null ? 'เลือกแป้ง' : 'เลือกแป้ง (เริ่มต้น ' + base + ' บาท)');
       h += '<div class="oui-opts" id="oui-o1">';
-      (menu['แป้ง'] || []).forEach(function (it) { h += optHtml('radio', 'b', it, st.b === it.id, it.price + '฿'); });
+      (menu['แป้ง'] || []).forEach(function (it) { h += optHtml('radio', 'b', it, st.b === it.id, (base === null || it.price === base) ? '' : '+' + (it.price - base)); });
       h += '</div>';
       h += secHead(2, 'oui-h2', 'Topping' + toppingRange(), 'เลือกได้หลายอย่าง');
       var tops = menu['ไส้'] || [];
@@ -195,7 +234,7 @@
         if (!arr.length) return;
         if (sec[1]) h += '<div class="oui-sub" data-sub="' + escHtml(sec[1]) + '">' + escHtml(sec[1]) + '</div>';
         h += '<div class="oui-opts">';
-        arr.forEach(function (it) { h += optHtml('checkbox', 'f', it, st.f.indexOf(it.id) >= 0, '+' + it.price); });
+        arr.forEach(function (it) { h += it.qty ? qtyHtml(it) : optHtml('checkbox', 'f', it, st.f.indexOf(it.id) >= 0, '+' + it.price); });
         h += '</div>';
       });
       h += secHead(3, 'oui-h3', 'Sauce (Free)', 'ฟรี · เลือกได้หลายอย่าง');
@@ -296,7 +335,15 @@
       if (act === 'set') {
         var sx = sets[parseInt(t.getAttribute('data-i'), 10)];
         if (!sx || setBad(sx)) return;
-        st.b = sx.b; st.f = (sx.f || []).slice(); st.s = (sx.s || []).slice();
+        // กดเซ็ตที่ตรงอยู่แล้ว (กรอบเข้ม) ซ้ำ = ล้างชิ้นที่กำลังเลือก · ถ้าแก้ไปแล้ว (กรอบจาง) = ใส่ชุดเซ็ตคืน
+        if (st.b === sx.b && sameSet(st.f, sx.f || []) && sameSet(st.s, sx.s || [])) { st.b = null; st.f = []; st.s = []; }
+        else { st.b = sx.b; st.f = (sx.f || []).slice(); st.s = (sx.s || []).slice(); }
+        render();
+      } else if (act === 'qinc' || act === 'qdec') {
+        var qid = t.getAttribute('data-id'), qx = find(qid), mx = (rules && rules.maxQty) || 10;
+        if (!qx || !qx.available) return;
+        if (act === 'qinc') { if (qtyOf(qid) < mx) st.f.push(qid); }
+        else { var qi = st.f.lastIndexOf(qid); if (qi >= 0) st.f.splice(qi, 1); }
         render();
       } else if (act === 'tocart') { st.view = 'cart'; render(); scrollTop(); }
       else if (act === 'add') {
@@ -350,5 +397,5 @@
     };
   }
 
-  root.OrderUI = { mount: mount, escHtml: escHtml, newId: newId };
+  root.OrderUI = { mount: mount, fillLabel: fillLabel, fillsText: fillsText, escHtml: escHtml, newId: newId };
 })(typeof window !== 'undefined' ? window : this);
