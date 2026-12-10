@@ -37,6 +37,7 @@
     '.oui-opt .nm{flex:1;min-width:0;overflow-wrap:break-word;word-break:normal;line-height:1.3}',
     '.oui-opt .nm small{display:block;font-size:13px;color:#6b5a45;line-height:1.25}',
     '.oui-nw{white-space:nowrap}',
+    '.oui-wd{display:inline-block;max-width:100%}',
     '.oui-setbtn{font-family:inherit;text-align:left;width:100%;color:inherit}',
     '.oui-setbtn .nm{font-weight:700}',
     '.oui-opt .pr{color:#8a5a22;font-weight:700;white-space:nowrap;flex:none;font-size:15px}',
@@ -255,6 +256,16 @@
       ds.sort(function (a, b) { return a - b; });
       return 'เมนูพิเศษ · ราคาเหมา' + (ds.length ? ' · เปลี่ยนแป้ง ' + ds.map(function (d) { return '+' + d; }).join('/') : '');
     }
+    // ชื่อเซ็ต "นูเทลล่า+ฝอยทอง+..." — แต่ละท่อนเป็น inline-block → ขึ้นบรรทัดใหม่หลัง '+' ก่อน
+    // (ท่อนเดียวยาวเกินการ์ดยังตัดในท่อนได้ ไม่ล้น) · textContent เท่าเดิม
+    function nameHtml(name) {
+      var parts = String(name).split('+');
+      // ช่องว่างหน้าท่อน ("a + b") ต้องอยู่นอก span — ใน inline-block มันถูกตัดทิ้งที่ต้นบรรทัด
+      return parts.map(function (p, k) {
+        var m = /^(\s*)([\s\S]*)$/.exec(p);
+        return escHtml(m[1]) + '<span class="oui-wd">' + escHtml(m[2] + (k < parts.length - 1 ? '+' : '')) + '</span>';
+      }).join('');
+    }
     function setHtml(x, i) {
       var bad = setBad(x);
       var on = !bad && st.b === x.b && matchSet(x, st.f, st.s);
@@ -265,7 +276,7 @@
       if ((x.s || []).length) sub.push('ซอส: ' + x.s.map(function (id) { var o = find(id); return '<span class="oui-nw">' + escHtml(o ? o.name : '?') + '</span>'; }).join('+<wbr>'));
       if (bad) sub.push('(มีของหมด)');
       return '<button type="button" class="oui-opt oui-setbtn' + (on ? ' on' : '') + (bad ? ' off' : '') + '" data-act="set" data-i="' + i + '"' + (bad ? ' disabled' : '') + '>' +
-        '<span class="nm">' + escHtml(x.name) + (sub.length ? '<small>' + sub.join(' · ') + '</small>' : '') + '</span>' +
+        '<span class="nm">' + nameHtml(x.name) + (sub.length ? '<small>' + sub.join(' · ') + '</small>' : '') + '</span>' +
         '<span class="pr">' + setPriceText(x) + '฿</span></button>';
     }
 
