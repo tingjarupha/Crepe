@@ -33,6 +33,9 @@
   .ord { background:#fff; border:2px solid #e6d6bb; border-radius:14px; padding:12px; margin-bottom:10px; }
   .ord .head { font-size:19px; font-weight:800; }
   .ord .lines { font-size:17px; line-height:1.5; margin:8px 0; }
+  .ord .it + .it { border-top:1px dashed #d9c7a8; margin-top:6px; padding-top:6px; }
+  .ord .ih { font-weight:800; color:#8a5a22; }
+  .ord .ln .lb { font-weight:700; color:#6b5a45; }
   .ord .btns { display:flex; gap:8px; flex-wrap:wrap; }
   .ord .btns .btn { flex:1; min-width:96px; }
   .ord.flash { animation:flash .6s ease-in-out 5; border-color:#d32f2f; }
@@ -233,12 +236,21 @@
   }
 
   // ---------- วาดหน้าจอ ----------
+  // การ์ดคนขาย: ชิ้นละ 3 บรรทัด แป้ง / ไส้ / ซอส (เจ้าของสั่ง 2026-12-10) · หลายชิ้น → หัว "ชิ้นที่ N" + เส้นคั่น · ไม่มี = "ไม่ใส่"
   function itemLines(o) {
-    return (o.items || []).map(function (it, i) {
+    var items = o.items || [];
+    return items.map(function (it, i) {
       var ss = Array.isArray(it.s) ? it.s : [];
-      return (i + 1) + ') ' + (it.special ? '\u2605 ' : '') + escHtml(it.b.name) + ' · ' + (OrderUI.fillsText(it.f || [], srv && srv.menu).map(escHtml).join('+') || 'ไม่ใส่ท็อปปิ้ง') +
-        ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
-    }).join('<br>');
+      var fs = OrderUI.fillsText(it.f || [], srv && srv.menu).map(escHtml);
+      var head = [];
+      if (items.length > 1) head.push('ชิ้นที่ ' + (i + 1));
+      if (it.special) head.push('\u2605 เมนูพิเศษ');
+      function ln(k, v) { return '<div class="ln"><span class="lb">' + k + ' :</span> ' + v + '</div>'; }
+      return '<div class="it">' + (head.length ? '<div class="ih">' + head.join(' · ') + '</div>' : '') +
+        ln('แป้ง', escHtml(it.b.name)) +
+        ln('ไส้', fs.length ? fs.join(' + ') : 'ไม่ใส่') +
+        ln('ซอส', ss.length ? ss.map(function (x) { return escHtml(x.name); }).join(' + ') : 'ไม่ใส่') + '</div>';
+    }).join('');
   }
   function headText(o) {
     return 'คิว ' + escHtml(o.queue) + (o.nickname ? ' · ' + escHtml(o.nickname) : '') + ' · ' + (o.items || []).length + ' ชิ้น · ' + escHtml(o.total) + '฿';
