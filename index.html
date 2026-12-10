@@ -30,6 +30,8 @@
   .exit-box { margin-top:12px; }
   .exit-box input { width:100%; min-height:52px; font-size:18px; padding:8px 12px; border-radius:10px; border:2px solid #e6d6bb; }
   .err { color:#8c1d18; font-weight:700; margin:8px 0; }
+  .paidbadge { display:inline-block; background:#c8e6c9; color:#1b5e20; border-radius:10px; padding:4px 14px; font-weight:700; font-size:18px; margin:4px 0; }
+  .warnbar { background:#fdecea; color:#8c1d18; border:1px solid #e8b4b0; border-radius:10px; padding:8px 12px; margin:8px 0; font-weight:700; font-size:16px; text-align:left; line-height:1.4; }
 </style>
 </head>
 <body>
@@ -53,6 +55,7 @@
   <section id="v-done" hidden></section>
 </main>
 <script src="config.js"></script>
+<script src="qrcode.js"></script>
 <script src="order-ui.js"></script>
 <script>
 (function () {
@@ -106,15 +109,28 @@
     }).catch(function () { menuState = 'error'; home(); });
   }
 
+  // ตรวจเมนูล่าสุดก่อนไปหน้าจ่าย (D25): ต้องรู้ผลจริง — ล้มเหลว = reject
+  function refreshMenuStrict() {
+    return api('menu', {}).then(function (res) {
+      if (!res || !res.ok) throw new Error('menu');
+      menuRes = res; rules = res.rules || rules;
+      if (ui) ui.setMenu(res.menu, res.sets || [], res.pay);
+    });
+  }
+
   function refreshMenu() {
     api('menu', {}).then(function (res) {
       if (res && res.ok) { menuRes = res; rules = res.rules || rules; if (ui) ui.setMenu(res.menu, res.sets || []); }
     }).catch(function () { /* เก็บเมนูเดิมไว้ */ });
   }
 
+  // D25: มือถือต้องจ่ายล่วงหน้า — ร้านยังไม่ตั้งพร้อมเพย์ = ยังไม่เปิดรับสั่งทางมือถือ (kiosk ไม่เกี่ยว)
+  function mobilePay() { return !kiosk && menuRes && menuRes.pay && menuRes.pay.promptpay ? menuRes.pay : null; }
+
   function home() {
     if (view !== 'load' && view !== 'pick') return;
-    if (menuState === 'ok') { mountUi(); show('pick'); armIdle(); }
+    if (menuState === 'ok' && !kiosk && !mobilePay()) { setLoad('ยังไม่เปิดรับสั่งทางมือถือ กรุณาสั่งที่คนขาย'); show('load'); }
+    else if (menuState === 'ok') { mountUi(); show('pick'); armIdle(); }
     else if (menuState === 'empty') { setLoad('ร้านยังไม่เปิดรับออเดอร์'); show('load'); }
     else if (menuState === 'error') {
       setLoad('โหลดเมนูไม่สำเร็จ ลองใหม่<button type="button" class="btn pri" id="retry">ลองใหม่</button>');
@@ -124,12 +140,15 @@
   }
 
   function mountUi() {
-    if (ui) { ui.setMenu(menuRes.menu, menuRes.sets || []); return; }
+    if (ui) { ui.setMenu(menuRes.menu, menuRes.sets || [], menuRes.pay); return; }
+    var pay = mobilePay();
     ui = OrderUI.mount($('ui'), {
       menu: menuRes.menu, sets: menuRes.sets || [], rules: rules, showPaidToggle: false,
+      pay: pay || undefined, refreshMenu: pay ? refreshMenuStrict : undefined,
       onSubmit: function (p) {
         var body = { clientOrderId: p.clientOrderId, deviceId: deviceId, nickname: p.nickname, items: p.items };
         if (kiosk) { body.pin = KIOSK_PIN; body.channel = 'kiosk'; }
+        else { body.slip = p.slip; body.payTotal = p.payTotal; }
         lsSet('crepe_pending', JSON.stringify({ id: p.clientOrderId }));
         return api('order', body, 15000).then(function (res) {
           // kiosk เก่าที่เก็บ PIN ดิบ → อัปเกรดเป็นโทเคนร้าน
@@ -153,7 +172,7 @@
 
   function backToHome() {
     clearTimeout(doneT);
-    if (menuState === 'ok') { mountUi(); ui.reset(); show('pick'); armIdle(); refreshMenu(); }
+    if (menuState === 'ok' && (kiosk || mobilePay())) { mountUi(); ui.reset(); show('pick'); armIdle(); refreshMenu(); }
     else { show('load'); loadMenu(); }
   }
 
@@ -242,6 +261,7 @@
     return (i + 1) + ') ' + (it.special ? '\u2605 ' : '') + escHtml(it.b.name) + ' · ' + fs + ' · ' + (ss.length ? 'ซอส: ' + ss.map(function (x) { return escHtml(x.name); }).join('+') : 'ไม่ใส่ซอส');
   }
 
+  function r2(x) { return Math.round(x * 100) / 100; }
   function renderStatus(d, offline, note) {
     var h = '<div class="card center">';
     if (!d) {
@@ -255,6 +275,13 @@
       h += '<div class="qbig" id="st-queue">คิว ' + escHtml(d.queue) + '</div>';
       if (d.nickname) h += '<div id="st-nick">' + escHtml(d.nickname) + '</div>';
       h += '<div class="qmsg' + cls + '" id="st-msg">' + escHtml(msg) + '</div>';
+      if (d.paid) h += '<div class="paidbadge" id="st-paid">จ่ายแล้ว</div>';
+      if (d.slipRejected && !d.paid) h += '<div class="warnbar" id="st-rejected">⚠ ตรวจสอบยอดโอนไม่พบ กรุณาชำระที่บูธตอนรับเครป</div>';
+      if (d.soldOutNote) h += '<div class="warnbar" id="st-soldout">⚠ ' + escHtml(d.soldOutNote) + ' หมด — คนขายจะคุยกับคุณเรื่องเปลี่ยนไส้หรือคืนเงิน</div>';
+      if (typeof d.payTotal === 'number' && r2(d.payTotal) !== r2(d.total)) {
+        h += '<div class="warnbar" id="st-paymismatch">⚠ โอนตาม QR ' + escHtml(d.payTotal) + '฿ · ราคาจริง ' + escHtml(d.total) + '฿ (' +
+          (d.payTotal < d.total ? 'ขาด ' + escHtml(r2(d.total - d.payTotal)) : 'เกิน ' + escHtml(r2(d.payTotal - d.total))) + '฿)</div>';
+      }
       if (d.status === 'ใหม่') h += '<div class="sndhint" id="st-snd"></div>';
       h += '<div class="lines" id="st-items">' + (d.items || []).map(function (it, i) { return itemLine(it, i) + '<br>'; }).join('') + '</div>';
       h += '<div class="tot" id="st-total">ยอด ' + escHtml(d.total) + '฿</div>';
@@ -338,7 +365,7 @@
       try { pid = JSON.parse(pend).id; } catch (e) { pid = null; }
       if (!pid) { lsDel('crepe_pending'); return; }
       api('status', { clientOrderId: pid }, 10000).then(function (res) {
-        if (res && res.ok) { lsDel('crepe_pending'); lsSet('crepe_current', pid); if (view === 'load' || view === 'pick') showStatus(pid); }
+        if (res && res.ok) { lsDel('crepe_pending'); lsDel('crepe_paycart'); lsSet('crepe_current', pid); if (view === 'load' || view === 'pick') showStatus(pid); }
         else if (res && res.error === 'not_found') lsDel('crepe_pending');
       }).catch(function () { /* เก็บไว้ลองครั้งหน้า */ });
     }

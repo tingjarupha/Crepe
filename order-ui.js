@@ -10,10 +10,27 @@
  *                         reject/throw = เน็ตล้ม (UI แสดงข้อความและใช้ clientOrderId เดิมเมื่อกดซ้ำ)
  *   opts.onSuccess(res, payload)   หน้าที่ของผู้เรียกคือไปหน้าถัดไปแล้วเรียก reset()
  *   opts.errorText(res) -> string|null   แทนข้อความ error ของ server (เช่น kiosk bad_pin)
+ *   opts.pay             {promptpay:'0812345678'} (D25 · เฉพาะหน้ามือถือ ไม่ใช่ kiosk/คนขาย) — มีค่า = ตะกร้ามีปุ่ม "ไปจ่ายเงิน" → หน้าจ่าย (QR พร้อมเพย์ + แนบสลิป) → ส่งออเดอร์ได้เมื่อแนบแล้ว
+ *   opts.refreshMenu()   -> Promise  (เรียกก่อนไปหน้าจ่ายเพื่อเช็คของหมด · ผู้เรียก setMenu เอง) · payload เพิ่ม slip:{data,mime}, payTotal
+ * OrderUI.promptpayPayload(phone, amount) -> สตริง EMVCo PromptPay (ใช้ทดสอบ)
  * ค่าจากผู้ใช้/ชีตทุกตัวผ่าน escHtml ก่อนเข้า innerHTML
  */
 (function (root) {
   'use strict';
+
+  // D26: รูปเซ็ต จับคู่ด้วยชื่อเซ็ต "ตรงทุกตัวอักษร" (ชื่อในแท็บเซ็ต) — ชื่อไม่ตรง = ไม่มีรูป
+  var SET_IMGS = {
+    'นูเทลล่า+ฝอยทอง+กล้วย+เยลลี่': 'img/set-06.jpg',
+    'ไส้กรอก+ปูอัด+ชีส+หมูสับ': 'img/set-07.jpg',
+    'นูเทลล่า+ฝอยทอง+มาชเมลโล่+เรนโบว์': 'img/set-08.jpg',
+    'ปูอัด+โบโลน่า+ชีส+หมูสับ': 'img/set-09.jpg',
+    'ปูอัด+ยำสาหร่าย+ไข่กุ้ง+ชีส': 'img/set-10.jpg',
+    'หมูสับ+ไข่+ชีส+หมูหยอง': 'img/set-11.jpg',
+    'ไข่+ปูอัด+ชีส+ไข่กุ้ง': 'img/set-12.jpg',
+    'นูเทลล่า+ฝอยทอง+เยลลี่+โอริโอ้': 'img/set-13.jpg',
+    'ไอศกรีม 1 ลูก+เรนโบว์+อัลมอนด์+ฝอยทอง+ลูกเกด': 'img/set-16.jpg'
+  };
+  function setImg(name) { return Object.prototype.hasOwnProperty.call(SET_IMGS, name) ? SET_IMGS[name] : null; }
 
   var CSS = [
     '.oui{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif;color:#2B2B2B}',
@@ -40,6 +57,12 @@
     '.oui-wd{display:inline-block;max-width:100%}',
     '.oui-setbtn{font-family:inherit;text-align:left;width:100%;color:inherit}',
     '.oui-setbtn .nm{font-weight:700}',
+    '.oui-setbtn{align-items:flex-start;align-content:flex-start}',
+    '.oui-setbtn.oui-hasimg{flex-wrap:wrap}',
+    '.oui-img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:8px}',
+    '.oui-opt.off .oui-img{filter:grayscale(1);opacity:.5}',
+    '.oui-sec.oui-hsp2{background:#2B2B2B;color:#FBF3E4;border-radius:10px;padding:6px 10px;border-bottom:0}',
+    '.oui-sec.oui-hsp2 .oui-h{color:#FBF3E4}',
     '.oui-opt .pr{color:#8a5a22;font-weight:700;white-space:nowrap;flex:none;font-size:15px}',
     '.oui-opt.on{border-color:#2B2B2B;background:#fff7e8}',
     '.oui-qty{flex-direction:column;align-items:stretch;gap:6px;cursor:default}',
@@ -68,7 +91,19 @@
     '.oui-paid{display:flex;align-items:center;gap:10px;min-height:52px;font-size:18px}',
     '.oui-paid input{width:26px;height:26px}',
     '.oui-msg{margin:10px 0;padding:10px 12px;border-radius:10px;background:#fdecea;color:#8c1d18;font-size:16px;font-weight:600}',
-    '.oui-msg:empty{display:none}'
+    '.oui-msg{white-space:pre-line}',
+    '.oui-msg:empty{display:none}',
+    '.oui-note{margin:10px 0;padding:10px 12px;border-radius:10px;background:#fff3cd;color:#6b4e00;font-size:16px;font-weight:600}',
+    '.oui-qrbox{background:#fff;border:1px solid #e6d6bb;border-radius:12px;padding:12px;text-align:center;margin:10px 0}',
+    '.oui-qrbox img.qr{width:min(100%,260px);height:auto;image-rendering:pixelated;display:block;margin:8px auto}',
+    '.oui-qrbox .tip{font-size:15px;color:#6b5a45;line-height:1.4;margin:6px 0}',
+    '.oui-qrbox a.sv{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border-radius:12px;border:2px solid #2B2B2B;color:#2B2B2B;font-weight:700;text-decoration:none;background:#fff}',
+    '.oui-slipbox{background:#fff;border:1px solid #e6d6bb;border-radius:12px;padding:12px;margin:10px 0;text-align:center}',
+    '.oui-slipbox img.prev{max-width:100%;max-height:200px;border-radius:8px;display:block;margin:8px auto;border:1px solid #e6d6bb}',
+    '.oui-slipbox .sm{font-size:15px;color:#6b5a45;margin:6px 0}',
+    '.oui-slipbox .sm.bad{color:#8c1d18;font-weight:700}',
+    '.oui-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}',
+    'label.oui-btn{display:flex;align-items:center;justify-content:center;text-align:center}'
   ].join('\n');
 
   function escHtml(s) {
@@ -88,6 +123,25 @@
     st.id = 'oui-style';
     st.textContent = CSS;
     root.document.head.appendChild(st);
+  }
+
+  // ---------- PromptPay (EMVCo) ----------
+  function crc16(str) {
+    var crc = 0xFFFF;
+    for (var i = 0; i < str.length; i++) {
+      crc ^= (str.charCodeAt(i) & 0xFF) << 8;
+      for (var b = 0; b < 8; b++) crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xFFFF) : ((crc << 1) & 0xFFFF);
+    }
+    var h = crc.toString(16).toUpperCase();
+    return '0000'.slice(h.length) + h;
+  }
+  function tlv(id, v) { return id + ('0' + v.length).slice(-2) + v; }
+  // เบอร์ 10 หลักขึ้นต้น 0 → 0066 + เบอร์ตัด 0 · ยอดทศนิยม 2 ตำแหน่ง · CRC16-CCITT(0xFFFF) ตัวพิมพ์ใหญ่
+  function promptpayPayload(phone, amount) {
+    var target = '0066' + String(phone).replace(/[^0-9]/g, '').replace(/^0/, '');
+    var data = tlv('00', '01') + tlv('01', '12') + tlv('29', tlv('00', 'A000000677010111') + tlv('01', target)) +
+      tlv('58', 'TH') + tlv('53', '764') + tlv('54', Number(amount).toFixed(2)) + '6304';
+    return data + crc16(data);
   }
 
   function fillLabel(f, menu) {
@@ -117,9 +171,10 @@
     var st;
 
     function fresh() {
-      return { view: 'pick', b: null, f: [], s: [], cart: [], nick: '', paid: false, sending: false, msg: '', pendingId: null };
+      return { view: 'pick', b: null, f: [], s: [], cart: [], nick: '', paid: false, sending: false, msg: '', pendingId: null, checking: false, slip: null, slipPrev: '', slipMsg: '', slipBusy: false, restored: false, paycartAt: 0 };
     }
     st = fresh();
+    var slipTok = 0; // m4: ตัวนับการแนบสลิป — callback ของรอบเก่า (token ไม่ตรง) ทิ้ง ไม่แตะ st
 
     function find(id) {
       var cats = ['แป้ง', 'ไส้', 'ซอส'];
@@ -275,7 +330,9 @@
       // ชื่อซอสแต่ละตัวไม่ตัดกลางคำ — ขึ้นบรรทัดใหม่ได้แค่หลัง '+'
       if ((x.s || []).length) sub.push('ซอส: ' + x.s.map(function (id) { var o = find(id); return '<span class="oui-nw">' + escHtml(o ? o.name : '?') + '</span>'; }).join('+<wbr>'));
       if (bad) sub.push('(มีของหมด)');
-      return '<button type="button" class="oui-opt oui-setbtn' + (on ? ' on' : '') + (bad ? ' off' : '') + '" data-act="set" data-i="' + i + '"' + (bad ? ' disabled' : '') + '>' +
+      var im = setImg(x.name);
+      return '<button type="button" class="oui-opt oui-setbtn' + (im ? ' oui-hasimg' : '') + (on ? ' on' : '') + (bad ? ' off' : '') + '" data-act="set" data-i="' + i + '"' + (bad ? ' disabled' : '') + '>' +
+        (im ? '<img class="oui-img" src="' + escHtml(im) + '" alt="" width="360" height="270" decoding="async" onerror="this.remove()">' : '') +
         '<span class="nm">' + nameHtml(x.name) + (sub.length ? '<small>' + sub.join(' · ') + '</small>' : '') + '</span>' +
         '<span class="pr">' + setPriceText(x) + '฿</span></button>';
     }
@@ -285,10 +342,19 @@
       var h = '<div class="oui">';
       var hasSp = sets.some(function (x) { return x.price !== undefined; });
       if (hasSp) {
-        h += '<div class="oui-sec"><span class="oui-h" id="oui-hs">★ Special</span><span class="oui-hint">' + escHtml(specialHint()) + '</span></div>';
-        h += '<div class="oui-opts" id="oui-os">';
-        sets.forEach(function (x, i) { if (x.price !== undefined) h += setHtml(x, i); });
-        h += '</div>';
+        var prices = [];
+        sets.forEach(function (x) { if (x.price !== undefined && prices.indexOf(x.price) < 0) prices.push(x.price); });
+        prices.sort(function (a, b) { return a - b; });
+        prices.forEach(function (P, gi) {
+          var pid = String(P).replace('.', '_');
+          h += '<div class="oui-sec' + (gi > 0 ? ' oui-hsp2' : '') + '"><span class="oui-h oui-hsp" id="oui-hs-' + pid + '">★ Special ' + escHtml(String(P)) + '฿</span>' +
+            (gi === 0 ? '<span class="oui-hint">' + escHtml(specialHint()) + '</span>' : '') + '</div>';
+          h += '<div class="oui-opts" id="oui-os-' + pid + '">';
+          [true, false].forEach(function (wantImg) {
+            sets.forEach(function (x, i) { if (x.price === P && !!setImg(x.name) === wantImg) h += setHtml(x, i); });
+          });
+          h += '</div>';
+        });
       }
       if (sets.some(function (x) { return x.price === undefined; })) {
         h += '<div class="oui-sec"><span class="oui-h" id="oui-h0">★ Recommended</span><span class="oui-hint">เมนูแนะนำ · กดแล้วแก้ต่อได้</span></div>';
@@ -345,25 +411,168 @@
       }
       h += '<div class="oui-msg" id="oui-msg" role="alert">' + escHtml(st.msg) + '</div>';
       h += '<div class="oui-nav">' +
-        '<button type="button" class="oui-btn" data-act="more"' + (st.cart.length >= maxItems || st.sending ? ' disabled' : '') + '>สั่งอีกชิ้น</button>' +
-        '<button type="button" class="oui-btn pri" data-act="submit"' + (!st.cart.length || st.sending || anyBad() ? ' disabled' : '') + '>' +
-        (st.sending ? 'กำลังส่ง…' : 'ส่งออเดอร์') + '</button></div></div>';
+        '<button type="button" class="oui-btn" data-act="more"' + (st.cart.length >= maxItems || st.sending || st.checking ? ' disabled' : '') + '>สั่งอีกชิ้น</button>';
+      if (opts.pay) {
+        h += '<button type="button" class="oui-btn pri" data-act="topay" id="oui-topay"' + (!st.cart.length || st.checking || anyBad() ? ' disabled' : '') + '>' +
+          (st.checking ? 'กำลังตรวจสอบ…' : 'ไปจ่ายเงิน') + '</button></div></div>';
+      } else {
+        h += '<button type="button" class="oui-btn pri" data-act="submit"' + (!st.cart.length || st.sending || anyBad() ? ' disabled' : '') + '>' +
+          (st.sending ? 'กำลังส่ง…' : 'ส่งออเดอร์') + '</button></div></div>';
+      }
       el.innerHTML = h;
       el.querySelector('#oui-nick').value = st.nick;
     }
 
+    // ---------- หน้าจ่ายเงิน (D25 · เฉพาะ opts.pay) ----------
+    var qrCache = { key: '', url: '' };
+    function qrDataUrl(payload) {
+      if (qrCache.key === payload) return qrCache.url;
+      var url = '';
+      try {
+        var q = root.qrcode(0, 'M');
+        q.addData(payload); q.make();
+        var n = q.getModuleCount(), cell = 6, pad = 4, size = (n + pad * 2) * cell;
+        var cv = root.document.createElement('canvas');
+        cv.width = size; cv.height = size;
+        var cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, size, size);
+        cx.fillStyle = '#000';
+        for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) cx.fillRect((c + pad) * cell, (r + pad) * cell, cell, cell);
+        url = cv.toDataURL('image/png');
+      } catch (e) { url = ''; }
+      qrCache = { key: payload, url: url };
+      return url;
+    }
+    function renderPay() {
+      var total = cartTotal();
+      var payload = promptpayPayload(opts.pay.promptpay, total);
+      var url = qrDataUrl(payload);
+      var h = '<div class="oui"><div class="oui-step">ชำระเงิน</div>';
+      h += '<div class="oui-total" style="text-align:left">ยอดที่ต้องโอน <b id="oui-paytotal" style="font-size:30px;color:#8a5a22">' + total + '</b>฿</div>';
+      h += '<div class="oui-qrbox" id="oui-qr" data-payload="' + escHtml(payload) + '" data-amount="' + total + '">';
+      if (url) {
+        h += '<img class="qr" id="oui-qr-img" alt="QR พร้อมเพย์" src="' + url + '">' +
+          '<a class="sv" id="oui-qr-save" download="QR-จ่ายเครป.png" href="' + url + '">บันทึกรูป QR</a>' +
+          '<div class="tip">กดค้างที่รูปเพื่อบันทึก แล้วเปิดในแอปธนาคาร (สแกนจากรูป)</div>';
+      } else h += '<div class="oui-msg" style="display:block">สร้าง QR ไม่สำเร็จ ลองโหลดหน้าใหม่</div>';
+      h += '</div>';
+      h += '<div class="oui-slipbox"><div style="font-weight:700">โอนแล้ว แนบสลิปการโอน</div>' +
+        '<label class="oui-btn" for="oui-slipfile" id="oui-slipbtn">' + (st.slipBusy ? 'กำลังย่อรูป…' : '📎 แนบสลิป') + '</label>' +
+        '<input type="file" accept="image/*" id="oui-slipfile" class="oui-file"' + (st.slipBusy ? ' disabled' : '') + '>';
+      if (st.slipPrev) h += '<img class="prev" id="oui-slipprev" alt="สลิปที่แนบ" src="' + st.slipPrev + '"><div class="sm" id="oui-slipok">แนบสลิปแล้ว</div>';
+      if (st.slipMsg) h += '<div class="sm bad" id="oui-slipmsg" role="alert">' + escHtml(st.slipMsg) + '</div>';
+      h += '</div>';
+      if (st.restored && !st.slip) h += '<div class="oui-note" id="oui-restored">กลับมาแล้ว — ถ้าโอนไปแล้ว ไม่ต้องโอนซ้ำ แนบสลิปได้เลย</div>';
+      if (st.unknown) h += '<div class="oui-note" id="oui-unknown">ยังไม่รู้ผลการส่ง กด "ส่งออเดอร์" อีกครั้ง (ไม่ต้องโอนซ้ำ)</div>';
+      h += '<div class="oui-msg" id="oui-msg" role="alert">' + escHtml(st.msg) + '</div>';
+      h += '<div class="oui-nav">' +
+        '<button type="button" class="oui-btn" data-act="payback"' + (st.sending || st.unknown ? ' disabled' : '') + '>← กลับไปแก้ตะกร้า</button>' +
+        '<button type="button" class="oui-btn pri" data-act="submit" id="oui-send"' + (!st.slip || st.sending || st.slipBusy ? ' disabled' : '') + '>' +
+        (st.sending ? 'กำลังส่ง…' : 'ส่งออเดอร์') + '</button></div></div>';
+      el.innerHTML = h;
+    }
+
+    // ย่อสลิปในเครื่อง: ด้านยาว ≤ 1000px · JPEG q 0.7 (~150 KB) — ถอดรหัสไม่ได้ → ข้อความให้แคปหน้าจอแนบใหม่
+    function attachSlip(file) {
+      st.slipMsg = ''; st.msg = '';
+      if (!file) return;
+      var tok = ++slipTok;
+      st.slipBusy = true; render();
+      function fail() { if (tok !== slipTok) return; st.slipBusy = false; st.slip = null; st.slipPrev = ''; st.slipMsg = 'เปิดรูปนี้ไม่ได้ ลองแคปหน้าจอสลิปแล้วแนบใหม่'; render(); }
+      var fr;
+      try { fr = new root.FileReader(); } catch (e) { fail(); return; }
+      fr.onerror = fail;
+      fr.onload = function () {
+        if (tok !== slipTok) return;
+        var img = new root.Image();
+        img.onerror = fail;
+        img.onload = function () {
+          if (tok !== slipTok) return;
+          try {
+            var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+            if (!w || !h) { fail(); return; }
+            var k = Math.min(1, 1000 / Math.max(w, h));
+            var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+            var cv = root.document.createElement('canvas');
+            cv.width = cw; cv.height = ch;
+            var cx = cv.getContext('2d');
+            cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch); // PNG โปร่งใส → พื้นขาว (JPEG ไม่มี alpha)
+            cx.drawImage(img, 0, 0, cw, ch);
+            var url = cv.toDataURL('image/jpeg', 0.7);
+            var data = url.slice(url.indexOf(',') + 1);
+            if (!data) { fail(); return; }
+            st.slip = { data: data, mime: 'image/jpeg' }; st.slipPrev = url; st.slipBusy = false; st.slipMsg = '';
+            render();
+          } catch (e) { fail(); }
+        };
+        img.src = String(fr.result);
+      };
+      try { fr.readAsDataURL(file); } catch (e) { fail(); }
+    }
+
+    function toPay() {
+      if (st.checking || !st.cart.length || anyBad()) return;
+      st.checking = true; st.msg = ''; render();
+      var p;
+      try { p = Promise.resolve(opts.refreshMenu ? opts.refreshMenu() : null); } catch (e) { p = Promise.reject(e); }
+      p.then(function () {
+        st.checking = false;
+        if (anyBad()) { st.msg = 'มีของหมดในตะกร้า ลบแล้วเลือกใหม่ก่อนจ่ายเงิน'; render(); return; }
+        st.view = 'pay'; st.msg = ''; st.paycartAt = Date.now(); render(); scrollTop();
+      }, function () {
+        st.checking = false; st.msg = 'ตรวจสอบเมนูไม่สำเร็จ ตรวจเน็ตแล้วกดอีกครั้ง'; render();
+      });
+    }
+
     function render() {
-      if (st.view === 'cart' && !st.cart.length) { st.view = 'pick'; }
-      if (st.view === 'cart') renderCart(); else renderPick();
+      if ((st.view === 'cart' || st.view === 'pay') && !st.cart.length) { st.view = 'pick'; }
+      if (st.view === 'pay' && !opts.pay) st.view = 'cart';
+      if (st.view === 'pay') renderPay(); else if (st.view === 'cart') renderCart(); else renderPick();
+      paycartSync();
+    }
+
+    // M2: จำตะกร้าตอนอยู่หน้าจ่าย (เฉพาะ opts.pay) — โหลดหน้าใหม่แล้วไม่ต้องสั่งใหม่ · ไม่เก็บสลิป · อายุ 2 ชม.
+    var PAYCART_KEY = 'crepe_paycart', PAYCART_MAX_MS = 2 * 3600 * 1000;
+    function lsRaw(op, k, v) {
+      try { var ls = root.localStorage; if (op === 'get') return ls.getItem(k); if (op === 'set') ls.setItem(k, v); else ls.removeItem(k); } catch (e) { /* ignore */ }
+      return null;
+    }
+    function paycartSync() {
+      if (!opts.pay) return;
+      if (st.view !== 'pay') { lsRaw('del', PAYCART_KEY); return; }
+      if (!st.paycartAt) st.paycartAt = Date.now();
+      lsRaw('set', PAYCART_KEY, JSON.stringify({ v: 1, at: st.paycartAt, cart: st.cart, nick: st.nick, pendingId: st.pendingId, unknown: !!st.unknown }));
+    }
+    function paycartRestore() {
+      var raw = lsRaw('get', PAYCART_KEY);
+      if (!raw) return;
+      var d = null;
+      try { d = JSON.parse(raw); } catch (e) { d = null; }
+      var okShape = d && d.v === 1 && typeof d.at === 'number' && Array.isArray(d.cart) && d.cart.length >= 1 && d.cart.length <= maxItems &&
+        (Date.now() - d.at) <= PAYCART_MAX_MS && d.cart.every(function (it) {
+          return it && typeof it.b === 'string' && Array.isArray(it.f) && Array.isArray(it.s) &&
+            it.f.every(function (x) { return typeof x === 'string'; }) && it.s.every(function (x) { return typeof x === 'string'; });
+        });
+      if (!okShape) { lsRaw('del', PAYCART_KEY); return; }
+      st.cart = d.cart.map(function (it) { return { b: it.b, f: it.f.slice(), s: it.s.slice() }; });
+      st.nick = typeof d.nick === 'string' ? d.nick.slice(0, nickMax) : '';
+      st.pendingId = typeof d.pendingId === 'string' && d.pendingId ? d.pendingId : null;
+      st.unknown = !!d.unknown && !!st.pendingId;
+      st.paycartAt = d.at;
+      if (anyBad()) { st.view = 'cart'; return; }
+      st.view = 'pay'; st.restored = true;
     }
 
     function startPick() { st.view = 'pick'; st.b = null; st.f = []; st.s = []; }
 
     // ส่งครั้งก่อนไม่รู้ผล (เน็ตหลุด/คำตอบหาย) → server อาจสร้างออเดอร์ไปแล้ว: ต้องใช้ id เดิมต่อแม้แก้ตะกร้า/ชื่อ (D10)
-    function changed() { if (!st.unknown) st.pendingId = null; st.msg = ''; }
+    // แก้ตะกร้า = ล้างสลิปที่แนบ (ยอดเปลี่ยน สลิปเดิมใช้ไม่ได้ · D25)
+    function changed() { if (!st.unknown) st.pendingId = null; st.msg = ''; st.slip = null; st.slipPrev = ''; st.slipMsg = ''; slipTok++; st.slipBusy = false; st.restored = false; }
 
     function submit() {
-      if (st.sending || !st.cart.length || anyBad()) return;
+      if (st.sending || !st.cart.length) return;
+      if (opts.pay) { if (!st.slip || st.view !== 'pay') return; } // มือถือ: ต้องแนบสลิป · โอนแล้ว ของหมดไม่ขวาง (server รับไว้)
+      else if (anyBad()) return;
       st.sending = true; st.msg = '';
       if (!st.pendingId) st.pendingId = newId();
       var payload = {
@@ -372,6 +581,7 @@
         nickname: st.nick
       };
       if (opts.showPaidToggle) payload.paid = !!st.paid;
+      if (opts.pay) { payload.slip = { data: st.slip.data, mime: st.slip.mime }; payload.payTotal = cartTotal(); }
       render();
       var p;
       try { p = Promise.resolve(opts.onSubmit(payload)); } catch (e) { p = Promise.reject(e); }
@@ -384,6 +594,7 @@
         if (res.error === 'sold_out') markSoldOut(res.soldOut || [], res.soldOutIds || []);
         var custom = opts.errorText ? opts.errorText(res) : null;
         st.msg = custom || res.message || 'ส่งไม่สำเร็จ ลองใหม่';
+        if (opts.pay && !st.unknown) st.msg += '\nถ้าโอนเงินแล้ว แจ้งคนขายพร้อมสลิป';
         render();
       }, function () {
         st.sending = false; st.unknown = true;
@@ -436,7 +647,9 @@
       else if (act === 'del') {
         st.cart.splice(parseInt(t.getAttribute('data-i'), 10), 1);
         changed(); render();
-      } else if (act === 'submit') submit();
+      } else if (act === 'topay') toPay();
+      else if (act === 'payback') { if (st.sending || st.unknown) return; slipTok++; st.slipBusy = false; st.restored = false; st.view = 'cart'; st.msg = ''; render(); scrollTop(); }
+      else if (act === 'submit') submit();
     }
 
     function onChange(ev) {
@@ -455,6 +668,7 @@
         render();
       }
       else if (t.id === 'oui-paid') st.paid = t.checked;
+      else if (t.id === 'oui-slipfile') { var fl = t.files && t.files[0]; attachSlip(fl); }
     }
 
     function onInput(ev) {
@@ -464,12 +678,13 @@
     el.addEventListener('click', onClick);
     el.addEventListener('change', onChange);
     el.addEventListener('input', onInput);
+    if (opts.pay) paycartRestore();
     render();
 
     return {
-      setMenu: function (m, s) { menu = m || {}; if (s !== undefined) sets = s || []; render(); },
+      setMenu: function (m, s, pay) { menu = m || {}; if (s !== undefined) sets = s || []; if (pay && opts.pay && pay.promptpay) opts.pay = pay; render(); },
       markSoldOut: markSoldOut,
-      reset: function () { st = fresh(); render(); },
+      reset: function () { slipTok++; st = fresh(); render(); },
       destroy: function () {
         el.removeEventListener('click', onClick);
         el.removeEventListener('change', onChange);
@@ -479,5 +694,5 @@
     };
   }
 
-  root.OrderUI = { mount: mount, fillLabel: fillLabel, fillsText: fillsText, escHtml: escHtml, newId: newId };
+  root.OrderUI = { mount: mount, fillLabel: fillLabel, fillsText: fillsText, escHtml: escHtml, newId: newId, promptpayPayload: promptpayPayload };
 })(typeof window !== 'undefined' ? window : this);

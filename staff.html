@@ -43,6 +43,12 @@
   .tag { display:inline-block; padding:2px 8px; border-radius:8px; font-size:14px; font-weight:700; margin-left:4px; }
   .tag.ok { background:#c8e6c9; color:#1b5e20; }
   .tag.no { background:#ffe0b2; color:#8a4b00; }
+  .tag.rej { background:#fdecea; color:#8c1d18; }
+  .ord .warnln { background:#fdecea; color:#8c1d18; border-radius:8px; padding:6px 10px; margin:6px 0; font-weight:700; font-size:16px; line-height:1.4; }
+  #slip-view { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; z-index:55; padding:10px; }
+  #slip-view .box { background:#fff; border-radius:14px; padding:14px; width:min(96vw,480px); max-height:96vh; text-align:center; display:flex; flex-direction:column; gap:8px; }
+  #slip-view img { max-width:100%; max-height:70vh; object-fit:contain; margin:0 auto; display:block; }
+  #slip-view .btn { width:100%; }
   .chan { display:inline-block; padding:2px 8px; border-radius:8px; font-size:14px; background:var(--char); color:var(--cream); margin-left:4px; }
   .newbadge { display:inline-block; padding:2px 8px; border-radius:8px; font-size:14px; background:#d32f2f; color:#fff; margin-left:4px; }
   .hist { background:#fff; border:1px solid #e6d6bb; border-radius:10px; padding:8px 10px; margin-bottom:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:16px; }
@@ -122,6 +128,7 @@
   </main>
 </section>
 
+<div id="slip-view" hidden><div class="box"><div id="slip-title" style="font-weight:700"></div><div id="slip-msg" role="alert"></div><img id="slip-img" alt="สลิป" hidden><button type="button" class="btn pri" id="slip-close">ปิด</button></div></div>
 <div id="confirm" hidden><div class="box"><p id="cf-msg"></p><button type="button" class="btn pri" id="cf-yes">ยืนยัน</button><button type="button" class="btn" id="cf-no">ไม่ใช่</button></div></div>
 <div id="toast" hidden></div>
 
@@ -219,6 +226,8 @@
     else if (op === 'pickup') { if (S === 'ใหม่' || S === 'เสร็จ') o.status = 'รับแล้ว'; }
     else if (op === 'cancel') { if (S !== 'ยกเลิก') { prevMap[o.orderId] = S; o.status = 'ยกเลิก'; } }
     else if (op === 'restore') { if (S === 'ยกเลิก') o.status = prevMap[o.orderId] || 'ใหม่'; }
+    else if (op === 'slip_reject') { if (o.slip && S !== 'ยกเลิก' && !o.slipRejected) { o.paid = false; o.slipRejected = true; } }
+    else if (op === 'slip_ok') { if (o.slipRejected && S !== 'ยกเลิก') { o.paid = true; o.slipRejected = false; } }
   }
   function view() {
     if (!srv) return null;
@@ -255,8 +264,30 @@
   function headText(o) {
     return 'คิว ' + escHtml(o.queue) + (o.nickname ? ' · ' + escHtml(o.nickname) : '') + ' · ' + (o.items || []).length + ' ชิ้น · ' + escHtml(o.total) + '฿';
   }
+  // D25: ป้ายสถานะจ่าย — สลิปปกติ / สลิปไม่ผ่าน · ยังไม่จ่าย / อื่นๆ เดิม (สลิปไม่ผ่านแต่จ่ายที่บูธแล้ว = จ่ายแล้ว)
+  // ข้อความสถานะจ่ายแบบเดียวกันทั้งป้ายการ์ดและบรรทัดประวัติ
+  function payLabel(o) {
+    if (o.paid && o.slip && !o.slipRejected) return 'จ่ายแล้ว (สลิป)';
+    if (o.slipRejected && !o.paid) return 'สลิปไม่ผ่าน · ยังไม่จ่าย';
+    return o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย';
+  }
+  function r2(x) { return Math.round(x * 100) / 100; }
+  function payTag(o) {
+    if (o.paid && o.slip && !o.slipRejected) return '<span class="tag ok" data-pt="slip">' + payLabel(o) + '</span>';
+    if (o.slipRejected && !o.paid) return '<span class="tag rej" data-pt="rej">' + payLabel(o) + '</span>';
+    return '<span class="tag ' + (o.paid ? 'ok' : 'no') + '">' + (o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย') + '</span>';
+  }
+  function warnLines(o) {
+    var h = '';
+    if (o.soldOutNote) h += '<div class="warnln" data-w="soldout">⚠ ' + escHtml(o.soldOutNote) + ' หมด — คุยกับลูกค้า เปลี่ยนไส้หรือคืนเงิน</div>';
+    if (typeof o.payTotal === 'number' && r2(o.payTotal) !== r2(o.total)) {
+      h += '<div class="warnln" data-w="paymismatch">⚠ โอนตาม QR ' + escHtml(o.payTotal) + '฿ · ราคาจริง ' + escHtml(o.total) + '฿ (' +
+        (o.payTotal < o.total ? 'ขาด ' + escHtml(r2(o.total - o.payTotal)) : 'เกิน ' + escHtml(r2(o.payTotal - o.total))) + '฿)</div>';
+    }
+    return h;
+  }
   function tags(o) {
-    return '<span class="tag ' + (o.paid ? 'ok' : 'no') + '">' + (o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย') + '</span>' +
+    return payTag(o) +
       (o.channel && o.channel !== 'มือถือ' ? '<span class="chan">' + escHtml(o.channel) + '</span>' : '') +
       (fresh[o.orderId] && o.status === 'ใหม่' ? '<span class="newbadge">ใหม่!</span>' : '');
   }
@@ -268,22 +299,31 @@
   function btn(o, act, label, cls) {
     return '<button type="button" class="btn ' + (cls || '') + '" data-act="' + act + '" data-oid="' + escHtml(o.orderId) + '">' + label + '</button>';
   }
+  // ชุดปุ่มจ่าย/สลิปของออเดอร์ (ใช้ร่วมการ์ดและแถวประวัติ) · cls = '' หรือ 'sm'
+  function payBtns(o, sz) {
+    function bt(act, label, cls) { return btn(o, act, label, ((cls || '') + ' ' + (sz || '')).trim()); }
+    if (o.slip && o.paid && !o.slipRejected) return bt('viewslip', 'ดูสลิป') + bt('slip_reject', 'สลิปไม่ผ่าน', 'warn');
+    if (o.slip && o.slipRejected && !o.paid) return bt('slip_ok', '↩ สลิปผ่าน') + bt('boothpaid', '💰 จ่ายที่บูธแล้ว', 'ok') + bt('viewslip', 'ดูสลิป');
+    var p = paidBtn(o);
+    if (sz) p = p.replace('class="btn', 'class="btn ' + sz);
+    return o.slip ? p + bt('viewslip', 'ดูสลิป') : p;
+  }
   function card(o) {
     var now = Date.now();
     var fl = flashUntil[o.orderId] && flashUntil[o.orderId] > now;
-    var b = paidBtn(o);
+    var b = payBtns(o);
     if (o.status === 'ใหม่') b += btn(o, 'done', '✓ เสร็จ', 'pri');
     else b += btn(o, 'pickup', 'รับแล้ว', 'pri');
     b += btn(o, 'cancel', 'ยกเลิก', 'warn');
     return '<div class="ord' + (fl ? ' flash' : '') + '" data-oid="' + escHtml(o.orderId) + '"><div class="head">' + headText(o) + tags(o) +
-      '</div><div class="lines">' + itemLines(o) + '</div><div class="btns">' + b + '</div></div>';
+      '</div><div class="lines">' + itemLines(o) + '</div>' + warnLines(o) + '<div class="btns">' + b + '</div></div>';
   }
   function histRow(o) {
     var b = '';
     if (o.status === 'ยกเลิก') b = btn(o, 'restore', 'กู้คืน', 'sm');
-    else b = paidBtn(o).replace('class="btn', 'class="btn sm');
+    else b = payBtns(o, 'sm');
     return '<div class="hist" data-oid="' + escHtml(o.orderId) + '"><div class="tx">' + headText(o) + ' · ' + escHtml(o.status) +
-      (o.status !== 'ยกเลิก' ? ' · ' + (o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย') : '') +
+      (o.status !== 'ยกเลิก' ? ' · ' + payLabel(o) : '') +
       (o.channel && o.channel !== 'มือถือ' ? ' · ' + escHtml(o.channel) : '') + '</div>' + b + '</div>';
   }
 
@@ -334,6 +374,7 @@
     var keys = Object.keys(m || {});
     return '<ul class="sl" id="' + id + '">' + (keys.length ? keys.map(function (k) { return '<li>' + escHtml(k) + ' × ' + escHtml(m[k]) + '</li>'; }).join('') : '<li>—</li>') + '</ul>';
   }
+  function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
   function renderSummary() {
     var s = sumData, h = '<div class="stat"><span>เลือกวัน</span><input type="date" id="sum-date" value="' + escHtml(dToInput(sumDate)) + '"></div>';
     if (sumMsg) h += '<div class="empty" id="sum-msg">' + escHtml(sumMsg) + '</div>';
@@ -341,6 +382,9 @@
       h += '<div class="stat"><span>ออเดอร์ (ไม่นับยกเลิก)</span><b id="sum-orders">' + escHtml(s.orders) + '</b></div>' +
         '<div class="stat"><span>ชิ้น</span><b id="sum-crepes">' + escHtml(s.crepes) + '</b></div>' +
         '<div class="stat"><span>ยอดจ่ายแล้ว ฿</span><b id="sum-paidTotal">' + escHtml(s.paidTotal) + '</b></div>' +
+        '<div class="stat"><span id="sum-slip">สลิปจากมือถือ ' + fmt(s.slipPaidTotal) + '฿ (' + fmt(s.slipPaidCount) + ')</span></div>' +
+        '<div class="stat"><span id="sum-booth">กดจ่ายที่บูธ ' + fmt(s.boothPaidTotal) + '฿ (' + fmt(s.boothPaidCount) + ')</span></div>' +
+        '<div class="stat"><span id="sum-slipRejected">สลิปไม่ผ่าน ' + fmt(s.slipRejectedCount) + '</span></div>' +
         '<div class="stat"><span>ยังไม่จ่าย (ออเดอร์)</span><b id="sum-unpaidCount">' + escHtml(s.unpaidCount) + '</b></div>' +
         '<div class="stat"><span>ยังไม่จ่าย ฿</span><b id="sum-unpaidTotal">' + escHtml(s.unpaidTotal) + '</b></div>' +
         '<div class="stat"><span>ยกเลิก</span><b id="sum-cancelled">' + escHtml(s.cancelled) + '</b></div>' +
@@ -492,8 +536,36 @@
     } else if (op === 'unpaid') {
       var q2 = findOrder(oid);
       askConfirm('ยืนยันยกเลิกการจ่ายของคิว ' + (q2 ? q2.queue : '') + '?', function () { act(oid, 'unpaid'); });
+    } else if (op === 'slip_reject') {
+      var q3 = findOrder(oid);
+      askConfirm('ยืนยันสลิปคิว ' + (q3 ? q3.queue : '') + ' ไม่ผ่าน?', function () { act(oid, 'slip_reject'); });
+    } else if (op === 'slip_ok') {
+      var q4 = findOrder(oid);
+      askConfirm('ยืนยันสลิปคิว ' + (q4 ? q4.queue : '') + ' ผ่าน?', function () { act(oid, 'slip_ok'); });
+    } else if (op === 'boothpaid') {
+      var q5 = findOrder(oid);
+      askConfirm('ยืนยันคิว ' + (q5 ? q5.queue : '') + ' จ่ายที่บูธแล้ว?', function () { act(oid, 'paid'); });
+    } else if (op === 'viewslip') {
+      viewSlip(oid);
     } else act(oid, op);
   });
+  // ดูรูปสลิป (D25): โหลดตอนกดเท่านั้น — ไม่อยู่ใน sync ไม่ cache ลง localStorage
+  var slipTok = 0;
+  function viewSlip(oid) {
+    var o = findOrder(oid), my = ++slipTok;
+    $('slip-title').textContent = 'สลิป คิว ' + (o ? o.queue : '');
+    $('slip-msg').textContent = 'กำลังโหลด…';
+    $('slip-img').hidden = true; $('slip-img').removeAttribute('src');
+    $('slip-view').hidden = false;
+    api('staff_slip', { pin: pin, orderId: oid }, 20000).then(function (r) {
+      if (my !== slipTok) return;
+      if (r && r.ok) { $('slip-img').src = 'data:' + r.mime + ';base64,' + r.data; $('slip-img').hidden = false; $('slip-msg').textContent = ''; }
+      else if (!handleAuth(r)) $('slip-msg').textContent = (r && r.message) || 'โหลดรูปสลิปไม่สำเร็จ';
+      else $('slip-view').hidden = true;
+    }, function () { if (my === slipTok) $('slip-msg').textContent = 'โหลดรูปสลิปไม่สำเร็จ ตรวจเน็ตแล้วลองใหม่'; });
+  }
+  $('slip-close').onclick = function () { slipTok++; $('slip-view').hidden = true; $('slip-img').hidden = true; $('slip-img').removeAttribute('src'); };
+
   function findOrder(oid) {
     var v = view();
     if (!v) return null;
