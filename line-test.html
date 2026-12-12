@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>ทดสอบเปิดจาก LINE</title>
+<style>body{font-family:system-ui,sans-serif;background:#fbf3e4;color:#2b2b2b;margin:0;padding:16px;font-size:18px;line-height:1.5}a,label{display:block;background:#2b2b2b;color:#fbf3e4;text-decoration:none;text-align:center;padding:16px;border-radius:12px;margin:12px 0;font-weight:700}#w{background:#fff;border-radius:12px;padding:12px}</style></head>
+<body><h1 style="font-size:22px">ทดสอบเปิดจาก LINE</h1>
+<div id="w"></div>
+<p>ถ้าข้างบนขึ้นว่า "อยู่ใน LINE" ลองกดทีละปุ่ม แล้วดูว่าปุ่มไหนพาไป Chrome</p>
+<a id="a">ปุ่ม A</a><a id="b">ปุ่ม B</a><a id="c">ปุ่ม C</a>
+<p>แล้วลองกดปุ่มนี้ ดูว่าเลือกรูปจากคลังรูปได้ไหม (รูปไม่ถูกส่งไปไหน)</p>
+<label>ลองเลือกรูป<input type="file" accept="image/*" style="display:none"></label>
+<script>
+var line=/\bLine\//i.test(navigator.userAgent),q=location.search,from=(q.match(/[?&]via=([a-z])/)||[])[1];
+document.getElementById('w').textContent=(line?'ตอนนี้: อยู่ใน LINE':'ตอนนี้: อยู่นอก LINE แล้ว ✓')+(from?' (มาจากปุ่ม '+from.toUpperCase()+')':'');
+var base=location.origin+location.pathname;
+document.getElementById('a').href=base+'?openExternalBrowser=1&via=a';
+document.getElementById('b').onclick=function(){location.href=base+'?via=b&openExternalBrowser=1&t='+Date.now();};
+document.getElementById('c').href='intent://'+location.host+location.pathname+'?via=c#Intent;scheme=https;package=com.android.chrome;end';
+</script></body></html>
