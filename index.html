@@ -171,7 +171,7 @@
       onSubmit: function (p) {
         var body = { clientOrderId: p.clientOrderId, deviceId: deviceId, nickname: p.nickname, items: p.items };
         if (kiosk) { body.pin = KIOSK_PIN; body.channel = 'kiosk'; }
-        else { body.slip = p.slip; body.payTotal = p.payTotal; }
+        else { body.slip = p.slip; body.slipQr = p.slipQr; body.payTotal = p.payTotal; }
         lsSet('crepe_pending', JSON.stringify({ id: p.clientOrderId }));
         return api('order', body, 15000).then(function (res) {
           // kiosk เก่าที่เก็บ PIN ดิบ → อัปเกรดเป็นโทเคนร้าน
@@ -291,7 +291,8 @@
       h += note ? '<div class="qmsg" id="st-msg">' + escHtml(note) + '</div>' : '<div id="st-msg">กำลังโหลด…</div>';
     } else {
       var msg, cls = '', fin = false;
-      if (d.status === 'ใหม่') msg = d.paid ? 'ชำระแล้ว · กำลังรอทำ' : 'รอทำ · กรุณาชำระเงินที่บูธ';
+      var sp = !!d.slipPending && d.status !== 'ยกเลิก' && !d.paid; // D27: รอร้านตรวจสลิป
+      if (d.status === 'ใหม่') msg = d.paid ? 'ชำระแล้ว · กำลังรอทำ' : (sp ? 'ร้านกำลังตรวจสลิป · กำลังรอทำ' : 'รอทำ · กรุณาชำระเงินที่บูธ');
       else if (d.status === 'เสร็จ') { msg = 'เสร็จแล้ว มารับได้เลย!'; cls = ' ready'; }
       else if (d.status === 'รับแล้ว') { msg = 'ขอบคุณค่ะ'; fin = true; }
       else { msg = 'ออเดอร์ถูกยกเลิก โปรดติดต่อร้าน'; fin = true; }
@@ -299,6 +300,7 @@
       if (d.nickname) h += '<div id="st-nick">' + escHtml(d.nickname) + '</div>';
       h += '<div class="qmsg' + cls + '" id="st-msg">' + escHtml(msg) + '</div>';
       if (d.paid) h += '<div class="paidbadge" id="st-paid">จ่ายแล้ว</div>';
+      if (sp && d.status === 'เสร็จ') h += '<div class="warnbar" id="st-slippending">ร้านกำลังตรวจสลิป</div>';
       if (d.slipRejected && !d.paid) h += '<div class="warnbar" id="st-rejected">⚠ ตรวจสอบยอดโอนไม่พบ กรุณาชำระที่บูธตอนรับเครป</div>';
       if (d.soldOutNote) h += '<div class="warnbar" id="st-soldout">⚠ ' + escHtml(d.soldOutNote) + ' หมด — คนขายจะคุยกับคุณเรื่องเปลี่ยนไส้หรือคืนเงิน</div>';
       if (typeof d.payTotal === 'number' && r2(d.payTotal) !== r2(d.total)) {

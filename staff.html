@@ -223,6 +223,8 @@
   });
 
   // ---------- ข้อมูลที่แสดง = ข้อมูล server + คำสั่งที่ยังไม่ส่ง ----------
+  // D27: รอตรวจสลิป = มีสลิป + ถูกติดธง (ไม่พบ QR/ซ้ำ) + ยังไม่จ่าย + ยังไม่ตีตก
+  function slipPending(o) { return !!(o.slip && o.slipCheck && !o.paid && !o.slipRejected); }
   function localApply(o, op) {
     var S = o.status;
     if (op === 'paid') { if (S !== 'ยกเลิก') o.paid = true; }
@@ -232,7 +234,7 @@
     else if (op === 'cancel') { if (S !== 'ยกเลิก') { prevMap[o.orderId] = S; o.status = 'ยกเลิก'; } }
     else if (op === 'restore') { if (S === 'ยกเลิก') o.status = prevMap[o.orderId] || 'ใหม่'; }
     else if (op === 'slip_reject') { if (o.slip && S !== 'ยกเลิก' && !o.slipRejected) { o.paid = false; o.slipRejected = true; } }
-    else if (op === 'slip_ok') { if (o.slipRejected && S !== 'ยกเลิก') { o.paid = true; o.slipRejected = false; } }
+    else if (op === 'slip_ok') { if ((o.slipRejected || slipPending(o)) && S !== 'ยกเลิก') { o.paid = true; o.slipRejected = false; } }
   }
   function view() {
     if (!srv) return null;
@@ -272,18 +274,31 @@
   // D25: ป้ายสถานะจ่าย — สลิปปกติ / สลิปไม่ผ่าน · ยังไม่จ่าย / อื่นๆ เดิม (สลิปไม่ผ่านแต่จ่ายที่บูธแล้ว = จ่ายแล้ว)
   // ข้อความสถานะจ่ายแบบเดียวกันทั้งป้ายการ์ดและบรรทัดประวัติ
   function payLabel(o) {
+    if (slipPending(o)) return 'รอตรวจสลิป';
     if (o.paid && o.slip && !o.slipRejected) return 'จ่ายแล้ว (สลิป)';
     if (o.slipRejected && !o.paid) return 'สลิปไม่ผ่าน · ยังไม่จ่าย';
     return o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย';
   }
   function r2(x) { return Math.round(x * 100) / 100; }
   function payTag(o) {
+    if (slipPending(o)) return '<span class="tag no" data-pt="pending">' + payLabel(o) + '</span>';
     if (o.paid && o.slip && !o.slipRejected) return '<span class="tag ok" data-pt="slip">' + payLabel(o) + '</span>';
     if (o.slipRejected && !o.paid) return '<span class="tag rej" data-pt="rej">' + payLabel(o) + '</span>';
     return '<span class="tag ' + (o.paid ? 'ok' : 'no') + '">' + (o.paid ? 'จ่ายแล้ว' : 'ยังไม่จ่าย') + '</span>';
   }
+  var TH_MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  function thDate(d) {
+    var m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(d || ''));
+    return m && TH_MON[parseInt(m[2], 10) - 1] ? parseInt(m[3], 10) + ' ' + TH_MON[parseInt(m[2], 10) - 1] : '';
+  }
   function warnLines(o) {
     var h = '';
+    if (slipPending(o)) {
+      if (o.slipCheck === 'dup') {
+        var d = o.slipDup;
+        h += '<div class="warnln" data-w="slipdup">⚠ สลิปนี้ใช้แล้ว' + (d ? 'กับคิว ' + escHtml(d.queue) + ' (' + [thDate(d.date), escHtml(d.total) + '฿', escHtml(d.status)].filter(Boolean).join(' · ') + ')' : '') + '</div>';
+      } else h += '<div class="warnln" data-w="slipnoqr">⚠ ไม่พบ QR สลิป — ตรวจรูปก่อนทำ</div>';
+    }
     if (o.soldOutNote) h += '<div class="warnln" data-w="soldout">⚠ ' + escHtml(o.soldOutNote) + ' หมด — คุยกับลูกค้า เปลี่ยนไส้หรือคืนเงิน</div>';
     if (typeof o.payTotal === 'number' && r2(o.payTotal) !== r2(o.total)) {
       h += '<div class="warnln" data-w="paymismatch">⚠ โอนตาม QR ' + escHtml(o.payTotal) + '฿ · ราคาจริง ' + escHtml(o.total) + '฿ (' +
@@ -307,6 +322,7 @@
   // ชุดปุ่มจ่าย/สลิปของออเดอร์ (ใช้ร่วมการ์ดและแถวประวัติ) · cls = '' หรือ 'sm'
   function payBtns(o, sz) {
     function bt(act, label, cls) { return btn(o, act, label, ((cls || '') + ' ' + (sz || '')).trim()); }
+    if (slipPending(o)) return bt('slip_ok', '✓ สลิปผ่าน', 'ok') + bt('slip_reject', 'สลิปไม่ผ่าน', 'warn') + bt('viewslip', 'ดูสลิป');
     if (o.slip && o.paid && !o.slipRejected) return bt('viewslip', 'ดูสลิป') + bt('slip_reject', 'สลิปไม่ผ่าน', 'warn');
     if (o.slip && o.slipRejected && !o.paid) return bt('slip_ok', '↩ สลิปผ่าน') + bt('boothpaid', '💰 จ่ายที่บูธแล้ว', 'ok') + bt('viewslip', 'ดูสลิป');
     var p = paidBtn(o);
@@ -604,7 +620,7 @@
   // ขยายรูปสลิป (D25): ใช้รูปที่การ์ดโหลดไว้แล้ว ไม่มีค่อยโหลด — ไม่อยู่ใน sync ไม่ cache ลง localStorage
   var slipTok = 0;
   function viewSlip(oid) {
-    var o = findOrder(oid), my = ++slipTok;
+    var o = findOrder(oid), my = ++slipTok, usedPin = pin; // usedPin: คำตอบของ PIN เก่าที่มาช้าหลังเข้าด้วย PIN ใหม่ ห้ามเตะคนที่เพิ่งเข้าใหม่ออก (รอบ 15 n2)
     $('slip-title').textContent = 'สลิป คิว ' + (o ? o.queue : '');
     $('slip-msg').textContent = 'กำลังโหลด…';
     $('slip-img').hidden = true; $('slip-img').removeAttribute('src');
@@ -616,6 +632,7 @@
       if (r && r.ok && o2 && wantsThumb(o2)) setThumb(oid, { src: slipSrc(r) });
       if (my !== slipTok) return;
       if (r && r.ok) { $('slip-img').src = slipSrc(r); $('slip-img').hidden = false; $('slip-msg').textContent = ''; }
+      else if (pin !== usedPin) $('slip-msg').textContent = 'โหลดรูปสลิปไม่สำเร็จ ลองใหม่';
       else if (!handleAuth(r)) $('slip-msg').textContent = (r && r.message) || 'โหลดรูปสลิปไม่สำเร็จ';
       else $('slip-view').hidden = true;
     }, function () { if (my === slipTok) $('slip-msg').textContent = 'โหลดรูปสลิปไม่สำเร็จ ตรวจเน็ตแล้วลองใหม่'; });
@@ -727,6 +744,7 @@
     pin = null; lsDel('crepe_pin'); lsDel('crepe_staff_cache');
     srv = null; knownInit = false; known = {}; clearTimeout(syncT);
     entered = ''; pinDisp();
+    slipTok++; $('slip-view').hidden = true; // รอบ 15 n2: ออกจากระบบ = ปิดรูปสลิปที่เปิดอยู่ (ไม่บังแป้น PIN) + คำตอบ staff_slip ที่ค้างมาทีหลังถูกทิ้ง
     $('pin-msg').textContent = msg || '';
     showScreen('pin');
   }

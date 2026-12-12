@@ -13,6 +13,7 @@
  *   opts.errorText(res) -> string|null   แทนข้อความ error ของ server (เช่น kiosk bad_pin)
  *   opts.pay             {promptpay:'0812345678'} (D25 · เฉพาะหน้ามือถือ ไม่ใช่ kiosk/คนขาย) — มีค่า = ตะกร้ามีปุ่ม "ไปจ่ายเงิน" → หน้าจ่าย (QR พร้อมเพย์ + แนบสลิป) → ส่งออเดอร์ได้เมื่อแนบแล้ว
  *   opts.refreshMenu()   -> Promise  (เรียกก่อนไปหน้าจ่ายเพื่อเช็คของหมด · ผู้เรียก setMenu เอง) · payload เพิ่ม slip:{data,mime}, payTotal
+ * รอบ 15 (D27): attachSlip อ่าน QR บนสลิปด้วย jsqr.js (lazy — โหลดเมื่อเข้าหน้าจ่ายเท่านั้น) · payload เพิ่ม slipQr (สตริง QR ดิบเมื่อผ่านรูปแบบสลิป ไม่งั้น '') · ไม่เก็บลง localStorage
  * OrderUI.promptpayPayload(phone, amount) -> สตริง EMVCo PromptPay (ใช้ทดสอบ)
  * ค่าจากผู้ใช้/ชีตทุกตัวผ่าน escHtml ก่อนเข้า innerHTML
  */
@@ -147,6 +148,94 @@
     var data = tlv('00', '01') + tlv('01', '12') + tlv('29', tlv('00', 'A000000677010111') + tlv('01', target)) +
       tlv('58', 'TH') + tlv('53', '764') + tlv('54', Number(amount).toFixed(2)) + '6304';
     return data + crc16(data);
+  }
+
+  // ---------- D27: อ่าน QR สลิป ----------
+  // ตรวจรูปแบบสลิปไทย (TLV + CRC16) ฝั่งเว็บ — ใช้แค่ตัดสินคำเตือน · server ตรวจซ้ำเองเสมอ
+  function tlvParse(s) {
+    var out = [], i = 0;
+    while (i < s.length) {
+      if (i + 4 > s.length) return null;
+      var t = s.substr(i, 2), l = s.substr(i + 2, 2);
+      if (!/^\d\d$/.test(t) || !/^\d\d$/.test(l)) return null;
+      var n = parseInt(l, 10), v = s.substr(i + 4, n);
+      if (v.length !== n) return null;
+      out.push({ t: t, v: v });
+      i += 4 + n;
+    }
+    return out;
+  }
+  function slipQrOk(s) {
+    try {
+      if (typeof s !== 'string' || s.length < 20 || s.length > 300) return false;
+      var top = tlvParse(s);
+      if (!top || top.length < 3 || top[0].t !== '00') return false;
+      var last = top[top.length - 1];
+      if (last.t !== '91' || last.v.length !== 4 || crc16(s.slice(0, -4)).toLowerCase() !== last.v.toLowerCase()) return false;
+      var th = false, k;
+      for (k = 0; k < top.length; k++) if (top[k].t === '51' && top[k].v === 'TH') th = true;
+      if (!th) return false;
+      var sub = tlvParse(top[0].v);
+      if (!sub) return false;
+      var m = {};
+      for (k = 0; k < sub.length; k++) { if (Object.prototype.hasOwnProperty.call(m, sub[k].t)) return false; m[sub[k].t] = sub[k].v; }
+      return m['00'] === '000001' && /^\d{3}$/.test(m['01'] || '') && /^[A-Za-z0-9]{1,40}$/.test(m['02'] || '');
+    } catch (e) { return false; }
+  }
+  // โหลด jsqr.js ครั้งเดียวต่อหน้า (lazy) · คืน Promise<boolean> ไม่ reject
+  // ล้มครั้งหนึ่งไม่ cache ถาวร: ล้ม = ล้าง jsqrP + ลบ <script> เสีย แล้ว attachSlip ครั้งถัดไปลองใหม่ได้ · render() (retry=false) ไม่ลองใหม่เอง กัน 404 ถาวรวนลูป · ระหว่างโหลด (jsqrP ยังอยู่) ไม่ยิงซ้ำ
+  var jsqrP = null, jsqrFailed = false;
+  function ensureJsqr(retry) {
+    if (jsqrP) return jsqrP;
+    if (typeof root.jsQR === 'function') { jsqrP = Promise.resolve(true); return jsqrP; }
+    if (jsqrFailed && !retry) return Promise.resolve(false);
+    jsqrFailed = false;
+    var p = new Promise(function (resolve) {
+      var sc = null;
+      function bad() {
+        jsqrFailed = true; jsqrP = null;
+        try { if (sc && sc.parentNode) sc.parentNode.removeChild(sc); } catch (e) { /* ignore */ }
+        resolve(false);
+      }
+      try {
+        sc = root.document.createElement('script');
+        sc.src = 'jsqr.js'; sc.async = true; sc.id = 'oui-jsqr';
+        sc.onload = function () { if (typeof root.jsQR === 'function') resolve(true); else bad(); };
+        sc.onerror = bad;
+        root.document.head.appendChild(sc);
+      } catch (e) { bad(); }
+    });
+    if (!jsqrFailed) jsqrP = p;
+    return p;
+  }
+  function waitJsqr(ms) {
+    return Promise.race([ensureJsqr(true), new Promise(function (r) { setTimeout(function () { r(false); }, ms); })]);
+  }
+  function qrFromCanvas(cv) {
+    try {
+      var id = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
+      var r = root.jsQR(id.data, id.width, id.height, { inversionAttempts: 'dontInvert' });
+      return (r && typeof r.data === 'string') ? r.data : '';
+    } catch (e) { return ''; }
+  }
+  // cv1000 = canvas ที่ย่อแล้ว (≤1000px) · ไม่ผ่านรูปแบบสลิป + รูปต้นฉบับใหญ่กว่า 1000 → ลองที่ด้านยาว ≤2000px อีกรอบ · ล้ม = ''
+  function readSlipQr(cv1000, img, w, h) {
+    try {
+      var q = qrFromCanvas(cv1000);
+      if (slipQrOk(q)) return q;
+      if (Math.max(w, h) > 1000) {
+        var k2 = Math.min(1, 2000 / Math.max(w, h));
+        var cw2 = Math.max(1, Math.round(w * k2)), ch2 = Math.max(1, Math.round(h * k2));
+        var c2 = root.document.createElement('canvas');
+        c2.width = cw2; c2.height = ch2;
+        var x2 = c2.getContext('2d');
+        x2.fillStyle = '#fff'; x2.fillRect(0, 0, cw2, ch2);
+        x2.drawImage(img, 0, 0, cw2, ch2);
+        q = qrFromCanvas(c2);
+        if (slipQrOk(q)) return q;
+      }
+    } catch (e) { /* ล้ม = ไม่พบ */ }
+    return '';
   }
 
   function fillLabel(f, menu) {
@@ -473,9 +562,10 @@
       } else h += '<div class="oui-msg" style="display:block">สร้าง QR ไม่สำเร็จ ลองโหลดหน้าใหม่</div>';
       h += '</div>';
       h += '<div class="oui-slipbox"><div style="font-weight:700">โอนแล้ว แนบสลิปการโอน</div>' +
-        '<label class="oui-btn" for="oui-slipfile" id="oui-slipbtn">' + (st.slipBusy ? 'กำลังย่อรูป…' : '📎 แนบสลิป') + '</label>' +
+        '<label class="oui-btn" for="oui-slipfile" id="oui-slipbtn">' + (st.slipBusy ? 'กำลังย่อรูป…' : (st.slip && !st.slip.qr ? '📎 เปลี่ยนรูป' : '📎 แนบสลิป')) + '</label>' +
         '<input type="file" accept="image/*" id="oui-slipfile" class="oui-file"' + (st.slipBusy ? ' disabled' : '') + '>';
       if (st.slipPrev) h += '<img class="prev" id="oui-slipprev" alt="สลิปที่แนบ" src="' + st.slipPrev + '"><div class="sm" id="oui-slipok">แนบสลิปแล้ว</div>';
+      if (st.slip && !st.slip.qr && !st.slipBusy) h += '<div class="sm bad" id="oui-slipnoqr" role="alert">⚠ รูปนี้ดูไม่เหมือนสลิป กรุณาแนบสลิปเต็มใบที่เห็น QR</div>';
       if (st.slipMsg) h += '<div class="sm bad" id="oui-slipmsg" role="alert">' + escHtml(st.slipMsg) + '</div>';
       h += '</div>';
       var soNames = soldOutNames();
@@ -522,8 +612,14 @@
             var url = cv.toDataURL('image/jpeg', 0.7);
             var data = url.slice(url.indexOf(',') + 1);
             if (!data) { fail(); return; }
-            st.slip = { data: data, mime: 'image/jpeg' }; st.slipPrev = url; st.slipBusy = false; st.slipMsg = '';
-            render();
+            // ช่วงอ่าน QR ยัง slipBusy (ปุ่มส่งปิด) · รอ lib ได้สูงสุด 8 วิ ล้ม/เกิน = ไม่พบ QR (ห้ามกันลูกค้า)
+            waitJsqr(8000).then(function (ok) {
+              if (tok !== slipTok) return;
+              var qr = '';
+              if (ok) qr = readSlipQr(cv, img, w, h);
+              st.slip = { data: data, mime: 'image/jpeg', qr: qr }; st.slipPrev = url; st.slipBusy = false; st.slipMsg = '';
+              render();
+            });
           } catch (e) { fail(); }
         };
         img.src = String(fr.result);
@@ -559,6 +655,7 @@
       if (st.view === 'pay' && !opts.pay) st.view = 'cart';
       if (st.view === 'pay') renderPay(); else if (st.view === 'cart') renderCart(); else renderPick();
       paycartSync();
+      if (st.view === 'pay') ensureJsqr(); // D27: lazy — โหลดเฉพาะเมื่อเข้าหน้าจ่าย (รวมตอนกู้ตะกร้า)
     }
 
     // M2: จำตะกร้าตอนอยู่หน้าจ่าย (เฉพาะ opts.pay) — โหลดหน้าใหม่แล้วไม่ต้องสั่งใหม่ · ไม่เก็บสลิป · อายุ 2 ชม.
@@ -612,7 +709,7 @@
         nickname: st.nick
       };
       if (opts.showPaidToggle) payload.paid = !!st.paid;
-      if (opts.pay) { payload.slip = { data: st.slip.data, mime: st.slip.mime }; payload.payTotal = cartTotal(); }
+      if (opts.pay) { payload.slip = { data: st.slip.data, mime: st.slip.mime }; payload.slipQr = st.slip.qr || ''; payload.payTotal = cartTotal(); }
       render();
       var p;
       try { p = Promise.resolve(opts.onSubmit(payload)); } catch (e) { p = Promise.reject(e); }
@@ -730,5 +827,5 @@
     };
   }
 
-  root.OrderUI = { mount: mount, fillLabel: fillLabel, fillsText: fillsText, escHtml: escHtml, newId: newId, promptpayPayload: promptpayPayload };
+  root.OrderUI = { mount: mount, fillLabel: fillLabel, fillsText: fillsText, escHtml: escHtml, newId: newId, promptpayPayload: promptpayPayload, slipQrOk: slipQrOk };
 })(typeof window !== 'undefined' ? window : this);
