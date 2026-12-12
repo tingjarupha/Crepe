@@ -114,6 +114,11 @@
     return api('menu', {}).then(function (res) {
       if (!res || !res.ok) throw new Error('menu');
       menuRes = res; rules = res.rules || rules;
+      // ร้านปิดรับมือถือระหว่างลูกค้าอยู่หน้าตะกร้า → ห้ามเข้าหน้าจ่าย (เฉพาะตะกร้า→จ่าย · หน้าจ่ายที่เปิดอยู่แล้วไม่แตะ · n3)
+      if (!kiosk && !(res.pay && res.pay.promptpay)) {
+        setLoad('ยังไม่เปิดรับสั่งทางมือถือ กรุณาสั่งที่คนขาย'); show('load');
+        throw new Error('closed');
+      }
       if (ui) ui.setMenu(res.menu, res.sets || [], res.pay);
     });
   }
@@ -127,9 +132,26 @@
   // D25: มือถือต้องจ่ายล่วงหน้า — ร้านยังไม่ตั้งพร้อมเพย์ = ยังไม่เปิดรับสั่งทางมือถือ (kiosk ไม่เกี่ยว)
   function mobilePay() { return !kiosk && menuRes && menuRes.pay && menuRes.pay.promptpay ? menuRes.pay : null; }
 
+  // n3: ร้านปิดรับมือถือระหว่างลูกค้าโอน → ถ้ามีตะกร้าหน้าจ่ายที่จำไว้ (มี pp) เข้าหน้าจ่ายต่อได้ · ไม่ผ่าน = ข้อความเดิม
+  var forcePay = null;
+  function closedPay() {
+    var d = null;
+    try { d = JSON.parse(localStorage.getItem('crepe_paycart') || 'null'); } catch (e) { d = null; }
+    if (d && d.v === 1 && typeof d.at === 'number' && (Date.now() - d.at) <= 2 * 3600 * 1000 && typeof d.pp === 'string' && /^0\d{9}$/.test(d.pp) &&
+        Array.isArray(d.cart) && d.cart.length >= 1) return { promptpay: d.pp };
+    return null;
+  }
   function home() {
     if (view !== 'load' && view !== 'pick') return;
-    if (menuState === 'ok' && !kiosk && !mobilePay()) { setLoad('ยังไม่เปิดรับสั่งทางมือถือ กรุณาสั่งที่คนขาย'); show('load'); }
+    if (menuState === 'ok' && !kiosk && !mobilePay()) {
+      var cp = closedPay();
+      if (cp && !ui) {
+        forcePay = cp; mountUi(); forcePay = null;
+        if (ui.getView() === 'pay') { show('pick'); return; }
+        ui.destroy(); ui = null;
+      }
+      setLoad('ยังไม่เปิดรับสั่งทางมือถือ กรุณาสั่งที่คนขาย'); show('load');
+    }
     else if (menuState === 'ok') { mountUi(); show('pick'); armIdle(); }
     else if (menuState === 'empty') { setLoad('ร้านยังไม่เปิดรับออเดอร์'); show('load'); }
     else if (menuState === 'error') {
@@ -141,7 +163,7 @@
 
   function mountUi() {
     if (ui) { ui.setMenu(menuRes.menu, menuRes.sets || [], menuRes.pay); return; }
-    var pay = mobilePay();
+    var pay = mobilePay() || forcePay;
     ui = OrderUI.mount($('ui'), {
       menu: menuRes.menu, sets: menuRes.sets || [], rules: rules, showPaidToggle: false,
       pay: pay || undefined, refreshMenu: pay ? refreshMenuStrict : undefined,

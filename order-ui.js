@@ -61,8 +61,9 @@
     '.oui-setbtn.oui-hasimg{flex-wrap:wrap}',
     '.oui-img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:8px}',
     '.oui-opt.off .oui-img{filter:grayscale(1);opacity:.5}',
-    '.oui-sec.oui-hsp2{background:#2B2B2B;color:#FBF3E4;border-radius:10px;padding:6px 10px;border-bottom:0}',
-    '.oui-sec.oui-hsp2 .oui-h{color:#FBF3E4}',
+    '.oui-sec.oui-hsp2{border-bottom:0;padding-bottom:0}',
+    '.oui-sec.oui-hsp2 .oui-h{display:block;background:#2B2B2B;color:#FBF3E4;border-radius:10px;padding:6px 10px}',
+    '.oui-sec.oui-hsp2 .oui-hint{display:block;margin:4px 0 0;font-size:13px;color:#6b5a45;background:transparent}',
     '.oui-opt .pr{color:#8a5a22;font-weight:700;white-space:nowrap;flex:none;font-size:15px}',
     '.oui-opt.on{border-color:#2B2B2B;background:#fff7e8}',
     '.oui-qty{flex-direction:column;align-items:stretch;gap:6px;cursor:default}',
@@ -240,6 +241,17 @@
     }
     function cartTotal() { return st.cart.reduce(function (a, it) { return a + itemPrice(it); }, 0); }
     function anyBad() { return st.cart.some(itemBad); }
+    // ชื่อเมนูที่หมด (available=false) ในตะกร้า ไม่ซ้ำ ตามลำดับที่เจอ
+    function soldOutNames() {
+      var out = [];
+      st.cart.forEach(function (it) {
+        [it.b].concat(it.f, it.s || []).forEach(function (id) {
+          var x = find(id), nm = x ? (x.available ? null : x.name) : null;
+          if (nm && out.indexOf(nm) < 0) out.push(nm);
+        });
+      });
+      return out;
+    }
 
     function optHtml(type, name, it, checked, priceText) {
       var off = !it.available;
@@ -347,7 +359,7 @@
         prices.sort(function (a, b) { return a - b; });
         prices.forEach(function (P, gi) {
           var pid = String(P).replace('.', '_');
-          h += '<div class="oui-sec' + (gi > 0 ? ' oui-hsp2' : '') + '"><span class="oui-h oui-hsp" id="oui-hs-' + pid + '">★ Special ' + escHtml(String(P)) + '฿</span>' +
+          h += '<div class="oui-sec oui-hsp2"><span class="oui-h oui-hsp" id="oui-hs-' + pid + '">★ Special ' + escHtml(String(P)) + '฿</span>' +
             (gi === 0 ? '<span class="oui-hint">' + escHtml(specialHint()) + '</span>' : '') + '</div>';
           h += '<div class="oui-opts" id="oui-os-' + pid + '">';
           [true, false].forEach(function (wantImg) {
@@ -357,7 +369,7 @@
         });
       }
       if (sets.some(function (x) { return x.price === undefined; })) {
-        h += '<div class="oui-sec"><span class="oui-h" id="oui-h0">★ Recommended</span><span class="oui-hint">เมนูแนะนำ · กดแล้วแก้ต่อได้</span></div>';
+        h += '<div class="oui-sec oui-hsp2"><span class="oui-h" id="oui-h0">★ Recommended</span><span class="oui-hint">เมนูแนะนำ · กดแล้วแก้ต่อได้</span></div>';
         h += '<div class="oui-opts" id="oui-o0">';
         sets.forEach(function (x, i) { if (x.price === undefined) h += setHtml(x, i); });
         h += '</div>';
@@ -462,6 +474,11 @@
       if (st.slipPrev) h += '<img class="prev" id="oui-slipprev" alt="สลิปที่แนบ" src="' + st.slipPrev + '"><div class="sm" id="oui-slipok">แนบสลิปแล้ว</div>';
       if (st.slipMsg) h += '<div class="sm bad" id="oui-slipmsg" role="alert">' + escHtml(st.slipMsg) + '</div>';
       h += '</div>';
+      var soNames = soldOutNames();
+      if (soNames.length) h += '<div class="oui-msg" id="oui-soldout-pay" role="alert" style="display:block">' +
+        escHtml('⚠ ' + soNames.join(', ') + (st.unknown
+          ? ' หมดแล้ว — แนบสลิปส่งได้เลย คนขายจะคุยเรื่องเปลี่ยนไส้/คืนเงิน'
+          : ' หมดแล้ว — ถ้ายังไม่โอน กด "← กลับไปแก้ตะกร้า" · ถ้าโอนแล้ว แนบสลิปส่งได้เลย คนขายจะคุยเรื่องเปลี่ยนไส้/คืนเงิน')) + '</div>';
       if (st.restored && !st.slip) h += '<div class="oui-note" id="oui-restored">กลับมาแล้ว — ถ้าโอนไปแล้ว ไม่ต้องโอนซ้ำ แนบสลิปได้เลย</div>';
       if (st.unknown) h += '<div class="oui-note" id="oui-unknown">ยังไม่รู้ผลการส่ง กด "ส่งออเดอร์" อีกครั้ง (ไม่ต้องโอนซ้ำ)</div>';
       h += '<div class="oui-msg" id="oui-msg" role="alert">' + escHtml(st.msg) + '</div>';
@@ -541,7 +558,7 @@
       if (!opts.pay) return;
       if (st.view !== 'pay') { lsRaw('del', PAYCART_KEY); return; }
       if (!st.paycartAt) st.paycartAt = Date.now();
-      lsRaw('set', PAYCART_KEY, JSON.stringify({ v: 1, at: st.paycartAt, cart: st.cart, nick: st.nick, pendingId: st.pendingId, unknown: !!st.unknown }));
+      lsRaw('set', PAYCART_KEY, JSON.stringify({ v: 1, at: st.paycartAt, cart: st.cart, nick: st.nick, pendingId: st.pendingId, unknown: !!(st.unknown || st.sending), pp: opts.pay.promptpay }));
     }
     function paycartRestore() {
       var raw = lsRaw('get', PAYCART_KEY);
@@ -559,7 +576,8 @@
       st.pendingId = typeof d.pendingId === 'string' && d.pendingId ? d.pendingId : null;
       st.unknown = !!d.unknown && !!st.pendingId;
       st.paycartAt = d.at;
-      if (anyBad()) { st.view = 'cart'; return; }
+      // n2: ของหมด (available=false) → อยู่หน้าจ่าย + ป้ายเตือน (renderPay) · รหัสหายจากเมนูแล้ว → ไปหน้าตะกร้าเหมือนเดิม
+      if (st.cart.some(function (it) { return [it.b].concat(it.f, it.s || []).some(function (id) { return !find(id); }); })) { st.view = 'cart'; return; }
       st.view = 'pay'; st.restored = true;
     }
 
@@ -684,6 +702,7 @@
     return {
       setMenu: function (m, s, pay) { menu = m || {}; if (s !== undefined) sets = s || []; if (pay && opts.pay && pay.promptpay) opts.pay = pay; render(); },
       markSoldOut: markSoldOut,
+      getView: function () { return st.view; },
       reset: function () { slipTok++; st = fresh(); render(); },
       destroy: function () {
         el.removeEventListener('click', onClick);
