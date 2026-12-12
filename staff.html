@@ -346,6 +346,7 @@
     slipCache[oid] = c;
     document.querySelectorAll('.slipth').forEach(function (e) { if (e.getAttribute('data-oid') === oid) e.innerHTML = thumbInner(oid); });
   }
+  var SLIP_MS = 45000; // รูปสลิป ~200 KB (base64) บนเน็ต ~40 kbps ต้องโหลดทัน · ใบที่ค้างกันคิวรูปใบอื่นได้ไม่เกินเท่านี้
   function loadThumbs() {
     var v = view(), list = v ? v.orders.filter(wantsThumb) : [], live = {}, now = Date.now(), next = null, nextAt = 0, wait = 0, usedPin = pin;
     list.forEach(function (o) { live[o.orderId] = 1; });
@@ -367,7 +368,7 @@
       loadThumbs();
     }
     function later() { done({ retryAt: Date.now() + 15000 / SPEED }); }
-    api('staff_slip', { pin: pin, orderId: next }, 20000).then(function (r) {
+    api('staff_slip', { pin: pin, orderId: next }, SLIP_MS).then(function (r) {
       if (r && r.ok) done({ src: slipSrc(r) });
       else if (r && r.error === 'no_slip') done({ gone: true, retryAt: Date.now() + 60000 / SPEED }); // Drive ล่มชั่วคราวก็ตอบแบบนี้ → ลองใหม่ห่างๆ
       else if (pin !== usedPin) later(); // คำตอบของ PIN เก่า ห้ามเตะคนที่เพิ่งเข้าใหม่ออก
@@ -627,7 +628,7 @@
     $('slip-view').hidden = false;
     var got = slipCache[oid];
     if (got && got.src) { $('slip-img').src = got.src; $('slip-img').hidden = false; $('slip-msg').textContent = ''; return; }
-    api('staff_slip', { pin: pin, orderId: oid }, 20000).then(function (r) {
+    api('staff_slip', { pin: pin, orderId: oid }, SLIP_MS).then(function (r) {
       var o2 = findOrder(oid);
       if (r && r.ok && o2 && wantsThumb(o2)) setThumb(oid, { src: slipSrc(r) });
       if (my !== slipTok) return;

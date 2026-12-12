@@ -117,7 +117,8 @@
       menuRes = res; rules = res.rules || rules;
       // ร้านปิดรับมือถือระหว่างลูกค้าอยู่หน้าตะกร้า → ห้ามเข้าหน้าจ่าย (เฉพาะตะกร้า→จ่าย · หน้าจ่ายที่เปิดอยู่แล้วไม่แตะ · n3)
       if (!kiosk && !(res.pay && res.pay.promptpay)) {
-        setLoad('ยังไม่เปิดรับสั่งทางมือถือ กรุณาสั่งที่คนขาย'); show('load');
+        // คำตอบมาช้าหลังหน้าคิวขึ้นแล้ว (crepe_pending เจอออเดอร์) → ห้ามทับหน้าคิว (รอบ 16)
+        if (view === 'pick') { setLoad('ยังไม่เปิดรับสั่งทางมือถือ กรุณาสั่งที่คนขาย'); show('load'); }
         throw new Error('closed');
       }
       if (ui) ui.setMenu(res.menu, res.sets || [], res.pay);
