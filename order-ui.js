@@ -6,6 +6,7 @@
  *   opts.sets            [{name,b:id,f:[id..],s:[id..]}]  เมนูแนะนำจาก server (กด = ติ๊กให้ แล้วแก้ต่อได้ · ราคาคำนวณจากเมนู)
  *   opts.rules           RULES จาก server (maxItems, nicknameMax) — ท็อปปิ้ง/ซอสไม่จำกัดจำนวน
  *   opts.showPaidToggle  true = มีช่องติ๊ก "รับเงินแล้ว" (สั่งแทนโดยคนขาย)
+ *   opts.requireNick     true = ต้องใส่ชื่อเล่นก่อน [ไปจ่ายเงิน]/[ส่งออเดอร์] (มือถือ + kiosk · คนขายสั่งแทนไม่บังคับ)
  *   opts.onSubmit(payload) -> Promise<response>   payload = {clientOrderId, items:[{b,f:[id..],s:[id..]}], nickname, paid?}
  *                         reject/throw = เน็ตล้ม (UI แสดงข้อความและใช้ clientOrderId เดิมเมื่อกดซ้ำ)
  *   opts.onSuccess(res, payload)   หน้าที่ของผู้เรียกคือไปหน้าถัดไปแล้วเรียก reset()
@@ -94,6 +95,9 @@
     '.oui-msg{margin:10px 0;padding:10px 12px;border-radius:10px;background:#fdecea;color:#8c1d18;font-size:16px;font-weight:600}',
     '.oui-msg{white-space:pre-line}',
     '.oui-msg:empty{display:none}',
+    '.oui-field input[aria-invalid=true]{border-color:#8c1d18}',
+    '.oui-nickmsg{margin-top:4px;color:#8c1d18;font-size:16px;font-weight:600}',
+    '.oui-nickmsg:empty{display:none}',
     '.oui-note{margin:10px 0;padding:10px 12px;border-radius:10px;background:#fff3cd;color:#6b4e00;font-size:16px;font-weight:600}',
     '.oui-qrbox{background:#fff;border:1px solid #e6d6bb;border-radius:12px;padding:12px;text-align:center;margin:10px 0}',
     '.oui-qrbox img.qr{width:min(100%,260px);height:auto;image-rendering:pixelated;display:block;margin:8px auto}',
@@ -417,7 +421,7 @@
           '<button type="button" class="oui-del" data-act="del" data-i="' + i + '">ลบ</button></div>';
       });
       h += '<div class="oui-total">รวม <span id="oui-total">' + cartTotal() + '</span>฿</div>';
-      h += '<div class="oui-field"><label for="oui-nick">ชื่อเล่น (ไม่บังคับ)</label><input type="text" id="oui-nick" maxlength="' + nickMax + '" autocomplete="off"></div>';
+      h += '<div class="oui-field"><label for="oui-nick">ชื่อเล่น' + (opts.requireNick ? '' : ' (ไม่บังคับ)') + '</label><input type="text" id="oui-nick" maxlength="' + nickMax + '" autocomplete="off" aria-describedby="oui-nickmsg"><div class="oui-nickmsg" id="oui-nickmsg" role="alert"></div></div>';
       if (opts.showPaidToggle) {
         h += '<label class="oui-paid"><input type="checkbox" id="oui-paid"' + (st.paid ? ' checked' : '') + '> รับเงินแล้ว</label>';
       }
@@ -527,14 +531,23 @@
       try { fr.readAsDataURL(file); } catch (e) { fail(); }
     }
 
+    // บังคับชื่อเล่นเฉพาะที่หน้าตะกร้า — หน้าจ่ายห้ามกัน (ลูกค้าโอนแล้วต้องส่งได้เสมอ · ตะกร้าเก่าที่กู้มาอาจไม่มีชื่อ)
+    function nickMissing() {
+      if (!opts.requireNick || st.view !== 'cart' || st.nick.trim()) return false;
+      var inp = el.querySelector('#oui-nick'), m = el.querySelector('#oui-nickmsg');
+      if (inp && m) { m.textContent = 'กรุณาใส่ชื่อเล่น'; inp.setAttribute('aria-invalid', 'true'); inp.focus(); inp.scrollIntoView({ block: 'center' }); }
+      return true;
+    }
+
     function toPay() {
-      if (st.checking || !st.cart.length || anyBad()) return;
+      if (st.checking || !st.cart.length || anyBad() || nickMissing()) return;
       st.checking = true; st.msg = ''; render();
       var p;
       try { p = Promise.resolve(opts.refreshMenu ? opts.refreshMenu() : null); } catch (e) { p = Promise.reject(e); }
       p.then(function () {
         st.checking = false;
         if (anyBad()) { st.msg = 'มีของหมดในตะกร้า ลบแล้วเลือกใหม่ก่อนจ่ายเงิน'; render(); return; }
+        if (opts.requireNick && !st.nick.trim()) { render(); nickMissing(); return; } // ลบชื่อระหว่างรอเช็คเมนู
         st.view = 'pay'; st.msg = ''; st.paycartAt = Date.now(); render(); scrollTop();
       }, function () {
         st.checking = false; st.msg = 'ตรวจสอบเมนูไม่สำเร็จ ตรวจเน็ตแล้วกดอีกครั้ง'; render();
@@ -590,7 +603,7 @@
     function submit() {
       if (st.sending || !st.cart.length) return;
       if (opts.pay) { if (!st.slip || st.view !== 'pay') return; } // มือถือ: ต้องแนบสลิป · โอนแล้ว ของหมดไม่ขวาง (server รับไว้)
-      else if (anyBad()) return;
+      else if (anyBad() || nickMissing()) return;
       st.sending = true; st.msg = '';
       if (!st.pendingId) st.pendingId = newId();
       var payload = {
@@ -690,7 +703,11 @@
     }
 
     function onInput(ev) {
-      if (ev.target && ev.target.id === 'oui-nick') { st.nick = ev.target.value; if (!st.unknown) st.pendingId = null; }
+      if (ev.target && ev.target.id === 'oui-nick') {
+        st.nick = ev.target.value; if (!st.unknown) st.pendingId = null;
+        var m = el.querySelector('#oui-nickmsg');
+        if (m && m.textContent && st.nick.trim()) { m.textContent = ''; ev.target.removeAttribute('aria-invalid'); }
+      }
     }
 
     el.addEventListener('click', onClick);

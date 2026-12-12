@@ -84,8 +84,9 @@
     var to = ctl ? setTimeout(function () { ctl.abort(); }, timeoutMs || 15000) : null;
     var payload = {}; for (var k in body) payload[k] = body[k]; payload.action = action;
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined })
-      .then(function (r) { if (to) clearTimeout(to); if (!r.ok) throw new Error('http'); return r.json(); },
-            function (e) { if (to) clearTimeout(to); throw e; });
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+      // หยุดจับเวลาหลังอ่านเนื้อหาจบ — เน็ตสะดุดกลางคำตอบต้องหมดเวลาได้ (ไม่งั้นค้าง "กำลังส่ง…")
+      .then(function (j) { if (to) clearTimeout(to); return j; }, function (e) { if (to) clearTimeout(to); throw e; });
   }
 
   function show(v) {
@@ -165,7 +166,7 @@
     if (ui) { ui.setMenu(menuRes.menu, menuRes.sets || [], menuRes.pay); return; }
     var pay = mobilePay() || forcePay;
     ui = OrderUI.mount($('ui'), {
-      menu: menuRes.menu, sets: menuRes.sets || [], rules: rules, showPaidToggle: false,
+      menu: menuRes.menu, sets: menuRes.sets || [], rules: rules, showPaidToggle: false, requireNick: true,
       pay: pay || undefined, refreshMenu: pay ? refreshMenuStrict : undefined,
       onSubmit: function (p) {
         var body = { clientOrderId: p.clientOrderId, deviceId: deviceId, nickname: p.nickname, items: p.items };

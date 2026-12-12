@@ -45,6 +45,10 @@
   .tag.no { background:#ffe0b2; color:#8a4b00; }
   .tag.rej { background:#fdecea; color:#8c1d18; }
   .ord .warnln { background:#fdecea; color:#8c1d18; border-radius:8px; padding:6px 10px; margin:6px 0; font-weight:700; font-size:16px; line-height:1.4; }
+  .ord .body { display:flex; gap:10px; align-items:flex-start; }
+  .ord .body .lines { flex:1; min-width:0; }
+  .slipth { flex:none; width:110px; height:150px; padding:0; border:2px solid #e6d6bb; border-radius:10px; background:#f4ead8; color:#6b5a45; font:inherit; font-size:14px; line-height:1.4; overflow:hidden; cursor:pointer; }
+  .slipth img { width:100%; height:100%; object-fit:contain; display:block; }
   #slip-view { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; z-index:55; padding:10px; }
   #slip-view .box { background:#fff; border-radius:14px; padding:14px; width:min(96vw,480px); max-height:96vh; text-align:center; display:flex; flex-direction:column; gap:8px; }
   #slip-view img { max-width:100%; max-height:70vh; object-fit:contain; margin:0 auto; display:block; }
@@ -165,8 +169,9 @@
     var to = ctl ? setTimeout(function () { ctl.abort(); }, ms || 15000) : null;
     var payload = {}; for (var k in body) payload[k] = body[k]; payload.action = action;
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined })
-      .then(function (r) { if (to) clearTimeout(to); if (!r.ok) throw new Error('http'); return r.json(); },
-            function (e) { if (to) clearTimeout(to); throw e; })
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+      // หยุดจับเวลาหลังอ่านเนื้อหาจบ ไม่ใช่แค่ได้หัวคำตอบ — เน็ตสะดุดกลางทางต้องหมดเวลาได้ (รูปสลิป/sync ค้างตลอด)
+      .then(function (j) { if (to) clearTimeout(to); return j; }, function (e) { if (to) clearTimeout(to); throw e; })
       .then(function (res) {
         // server ตอบโทเคนร้านกลับมา = เปลี่ยนจาก PIN ดิบเป็นโทเคน (กัน PIN ถูกล็อกทั้งระบบแล้วคนขายหลุด)
         if (res && typeof res.token === 'string' && res.token && pin && res.token !== pin) { pin = res.token; lsSet('crepe_pin', pin); }
@@ -308,6 +313,52 @@
     if (sz) p = p.replace('class="btn', 'class="btn ' + sz);
     return o.slip ? p + bt('viewslip', 'ดูสลิป') : p;
   }
+  // รูปสลิปย่อบนการ์ด (รอบ 14): โหลดเองทีละใบหลังวาดการ์ด · อยู่ในหน่วยความจำเท่านั้น (ไม่อยู่ใน sync ไม่ลง localStorage) · ใบที่ไม่ผ่านแล้วไม่โชว์
+  var slipCache = {}, slipBusy = false, slipRetryT = null; // oid → {src} | {retryAt, gone?}
+  function wantsThumb(o) { return !!o.slip && !o.slipRejected && (o.status === 'ใหม่' || o.status === 'เสร็จ'); }
+  function thumbInner(oid) {
+    var c = slipCache[oid] || {};
+    if (c.src) return '<img alt="สลิป แตะเพื่อขยาย" src="' + escHtml(c.src) + '">';
+    return c.gone ? 'ไม่พบรูปสลิป' : (c.retryAt ? 'โหลดสลิปไม่ได้ กำลังลองใหม่' : 'กำลังโหลดสลิป…');
+  }
+  function slipThumb(o) {
+    return wantsThumb(o) ? '<button type="button" class="slipth" data-act="viewslip" data-oid="' + escHtml(o.orderId) + '">' + thumbInner(o.orderId) + '</button>' : '';
+  }
+  function slipSrc(r) { return 'data:' + r.mime + ';base64,' + r.data; }
+  // แก้เฉพาะช่องรูป ไม่วาดการ์ดใหม่ (กันปุ่มหายตอนคนขายกำลังแตะ)
+  function setThumb(oid, c) {
+    slipCache[oid] = c;
+    document.querySelectorAll('.slipth').forEach(function (e) { if (e.getAttribute('data-oid') === oid) e.innerHTML = thumbInner(oid); });
+  }
+  function loadThumbs() {
+    var v = view(), list = v ? v.orders.filter(wantsThumb) : [], live = {}, now = Date.now(), next = null, nextAt = 0, wait = 0, usedPin = pin;
+    list.forEach(function (o) { live[o.orderId] = 1; });
+    Object.keys(slipCache).forEach(function (k) { if (!live[k]) delete slipCache[k]; });
+    if (slipBusy || !pin) return;
+    list.forEach(function (o) {
+      var c = slipCache[o.orderId];
+      if (c && c.src) return;
+      var at = c ? c.retryAt : 0; // ใบที่ยังไม่เคยลองมาก่อน แล้วค่อยใบที่รอนานสุด (ใบที่ช้าห้ามบังใบถัดไป)
+      if (at > now) wait = wait ? Math.min(wait, at) : at;
+      else if (!next || at < nextAt) { next = o.orderId; nextAt = at; }
+    });
+    clearTimeout(slipRetryT);
+    if (!next) { if (wait) slipRetryT = setTimeout(loadThumbs, wait - now + 20); return; }
+    slipBusy = true;
+    function done(c) {
+      slipBusy = false;
+      if (!(slipCache[next] && slipCache[next].src)) setThumb(next, c); // อาจได้รูปจากตอนกดขยายไปแล้ว
+      loadThumbs();
+    }
+    function later() { done({ retryAt: Date.now() + 15000 / SPEED }); }
+    api('staff_slip', { pin: pin, orderId: next }, 20000).then(function (r) {
+      if (r && r.ok) done({ src: slipSrc(r) });
+      else if (r && r.error === 'no_slip') done({ gone: true, retryAt: Date.now() + 60000 / SPEED }); // Drive ล่มชั่วคราวก็ตอบแบบนี้ → ลองใหม่ห่างๆ
+      else if (pin !== usedPin) later(); // คำตอบของ PIN เก่า ห้ามเตะคนที่เพิ่งเข้าใหม่ออก
+      else if (handleAuth(r)) slipBusy = false;
+      else later();
+    }, later);
+  }
   function card(o) {
     var now = Date.now();
     var fl = flashUntil[o.orderId] && flashUntil[o.orderId] > now;
@@ -316,7 +367,7 @@
     else b += btn(o, 'pickup', 'รับแล้ว', 'pri');
     b += btn(o, 'cancel', 'ยกเลิก', 'warn');
     return '<div class="ord' + (fl ? ' flash' : '') + '" data-oid="' + escHtml(o.orderId) + '"><div class="head">' + headText(o) + tags(o) +
-      '</div><div class="lines">' + itemLines(o) + '</div>' + warnLines(o) + '<div class="btns">' + b + '</div></div>';
+      '</div><div class="body"><div class="lines">' + itemLines(o) + '</div>' + slipThumb(o) + '</div>' + warnLines(o) + '<div class="btns">' + b + '</div></div>';
   }
   function histRow(o) {
     var b = '';
@@ -408,6 +459,7 @@
     $('p-new').innerHTML = !v ? loading : (newL.length ? newL.map(card).join('') : '<div class="empty">ไม่มีออเดอร์ใหม่</div>');
     $('p-ready').innerHTML = !v ? loading : (readyL.length ? readyL.map(card).join('') : '<div class="empty">ไม่มีออเดอร์รอรับ</div>');
     $('p-hist').innerHTML = !v ? loading : (histL.length ? histL.map(histRow).join('') : '<div class="empty">ยังไม่มีประวัติ</div>');
+    loadThumbs();
     renderMenuPanel(v);
     if (tab !== 'sum' || !$('sum-date')) { /* สรุปวาดเมื่อเปิดแท็บ/ได้ข้อมูล */ }
     showTab();
@@ -549,7 +601,7 @@
       viewSlip(oid);
     } else act(oid, op);
   });
-  // ดูรูปสลิป (D25): โหลดตอนกดเท่านั้น — ไม่อยู่ใน sync ไม่ cache ลง localStorage
+  // ขยายรูปสลิป (D25): ใช้รูปที่การ์ดโหลดไว้แล้ว ไม่มีค่อยโหลด — ไม่อยู่ใน sync ไม่ cache ลง localStorage
   var slipTok = 0;
   function viewSlip(oid) {
     var o = findOrder(oid), my = ++slipTok;
@@ -557,9 +609,13 @@
     $('slip-msg').textContent = 'กำลังโหลด…';
     $('slip-img').hidden = true; $('slip-img').removeAttribute('src');
     $('slip-view').hidden = false;
+    var got = slipCache[oid];
+    if (got && got.src) { $('slip-img').src = got.src; $('slip-img').hidden = false; $('slip-msg').textContent = ''; return; }
     api('staff_slip', { pin: pin, orderId: oid }, 20000).then(function (r) {
+      var o2 = findOrder(oid);
+      if (r && r.ok && o2 && wantsThumb(o2)) setThumb(oid, { src: slipSrc(r) });
       if (my !== slipTok) return;
-      if (r && r.ok) { $('slip-img').src = 'data:' + r.mime + ';base64,' + r.data; $('slip-img').hidden = false; $('slip-msg').textContent = ''; }
+      if (r && r.ok) { $('slip-img').src = slipSrc(r); $('slip-img').hidden = false; $('slip-msg').textContent = ''; }
       else if (!handleAuth(r)) $('slip-msg').textContent = (r && r.message) || 'โหลดรูปสลิปไม่สำเร็จ';
       else $('slip-view').hidden = true;
     }, function () { if (my === slipTok) $('slip-msg').textContent = 'โหลดรูปสลิปไม่สำเร็จ ตรวจเน็ตแล้วลองใหม่'; });
